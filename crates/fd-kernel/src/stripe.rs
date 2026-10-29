@@ -53,6 +53,11 @@ pub(crate) struct Snap {
 /// What the perturbation loop reports to a stripe recorder.
 pub(crate) trait Trace {
     const ON: bool;
+    const ERROR: bool = false;
+    fn uncertainty(&mut self, _: f64) {}
+    fn needs_refinement(&self) -> bool {
+        false
+    }
     /// Iteration starts after iterate `n` (0, or a series start).
     fn start(&mut self, n: u64);
     /// Iterate `z_n = (zr, zi)`; iterates arrive in order, gaps only after blocks.
@@ -67,12 +72,20 @@ pub(crate) trait Trace {
     fn begin(&mut self);
     /// The finished sample's value (0 unless it escaped).
     fn value(&self) -> f32;
+    #[inline(always)]
+    fn traps(&self) -> [[f32; 2]; 2] {
+        [[0.; 2]; 2]
+    }
 }
 
 /// Whether `t` records (a constant per instantiation, so disabled hooks compile away).
 #[inline(always)]
 pub(crate) fn on<T: Trace>(_: &T) -> bool {
     T::ON
+}
+#[inline(always)]
+pub(crate) fn error_on<T: Trace>(_: &T) -> bool {
+    T::ERROR
 }
 
 /// No stripe column: every hook compiles away.

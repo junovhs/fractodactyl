@@ -35,6 +35,8 @@ pub struct Params {
     pub tier: Option<Tier>,
     /// Window and frequency of the `Stripe` column (unused without it).
     pub stripe: StripeParams,
+    /// Point and line orbit traps (unused unless a trap column is requested).
+    pub trap: crate::trap::TrapParams,
 }
 
 /// Work counters for one render (BASE-03). Independent of the thread count.
@@ -128,6 +130,7 @@ pub fn overlay_escaped(
 ) -> Result<(), String> {
     if p.columns.has(Column::Bound)
         || p.columns.has(Column::Stripe)
+        || p.columns.needs_trap()
         || states.len() != samples.class.len()
         || states.len() != p.nx as usize * p.ny as usize
     {
@@ -245,6 +248,7 @@ impl Series {
         }
         let active = mask.map_or(samples, |m| m.iter().filter(|&&v| v).count());
         if active < 16_384
+            || p.columns.needs_trap()
             || tier == Tier::Scaled
             || p.columns.has(Column::Bound)
             || p.max_iter < 256
@@ -486,25 +490,41 @@ fn run(
     {
         let queue = Mutex::new(Row::split(&mut s, nx).into_iter());
         let mut job = Job::new(&reference, &plane, tier, p, cols);
-        job.bla = bla;
+        job.bla = if cols.needs_trap() { None } else { bla };
         job.mask = mask;
-        job.series = series.filter(|s| s.n > 0);
-        let (deriv, bounded, blas) = (job.deriv, !job.q.is_empty(), job.bla.is_some());
+        job.trap_view = cols.needs_trap().then_some(view);
+        job.series = series.filter(|s| s.n > 0 && !cols.needs_trap());
+        let (deriv, bounded, blas) = (
+            job.deriv,
+            cols.has(Column::Bound) && !job.q.is_empty(),
+            job.bla.is_some(),
+        );
         let stripe = cols.has(Column::Stripe).then_some(p.stripe);
+        let traps = cols.needs_trap().then_some(p.trap);
         std::thread::scope(|sc| {
             for _ in 0..p.threads.clamp(1, p.ny as usize) {
                 sc.spawn(|| {
                     let (mut its, mut b, mut shift) = (0, BlaStats::default(), 0.0f64);
                     let mut trace = stripe.map(Stripe::new);
+                    let mut trap_trace = traps.map(|p| crate::trap::OrbitTrace::new(p, NoTrace));
+                    let mut trap_stripe = traps
+                        .zip(stripe)
+                        .map(|(p, s)| crate::trap::OrbitTrace::new(p, Stripe::new(s)));
                     loop {
                         // let-else drops the lock guard before the row is filled.
                         let Some(row) = queue.lock().unwrap().next() else {
                             break;
                         };
                         let kind = (deriv, bounded, blas);
-                        its += match trace.as_mut() {
-                            Some(t) => job.fill_kind(kind, row, &mut b, &mut shift, t),
-                            None => job.fill_kind(kind, row, &mut b, &mut shift, &mut NoTrace),
+                        its += if let Some(t) = &mut trap_stripe {
+                            job.fill_kind(kind, row, &mut b, &mut shift, t)
+                        } else if let Some(t) = &mut trap_trace {
+                            job.fill_kind(kind, row, &mut b, &mut shift, t)
+                        } else {
+                            match trace.as_mut() {
+                                Some(t) => job.fill_kind(kind, row, &mut b, &mut shift, t),
+                                None => job.fill_kind(kind, row, &mut b, &mut shift, &mut NoTrace),
+                            }
                         };
                     }
                     iterations.fetch_add(its, Ordering::Relaxed);
@@ -524,7 +544,7 @@ fn run(
         iterations: iterations.into_inner(),
     };
     let mut h = header(view, p, cols, &plane, tier);
-    if bla.is_some() {
+    if bla.is_some() && !cols.needs_trap() {
         h.kernel.push_str(" bla/1");
     }
     let (mut b, shift) = total.into_inner().unwrap();
@@ -574,6 +594,8 @@ pub(crate) struct Job<'a> {
     /// Series start for every sample (PROB-41 research arm; never with bounds).
     series: Option<&'a Series>,
     nx: usize,
+    trap_view: Option<&'a View>,
+    trap: crate::TrapParams,
 }
 
 impl<'a> Job<'a> {
@@ -585,7 +607,7 @@ impl<'a> Job<'a> {
         p: &Params,
         cols: ColumnSet,
     ) -> Job<'a> {
-        let q = match (cols.has(Column::Bound), tier) {
+        let q = match (cols.has(Column::Bound) || cols.needs_trap(), tier) {
             (false, _) | (_, Tier::Scaled) => Vec::new(),
             (true, Tier::F64) => r.error_radius(None, plane.c_re, plane.c_im),
             (true, Tier::Fixed) => r.error_radius(Some(plane.bits), plane.c_re, plane.c_im),
@@ -606,6 +628,8 @@ impl<'a> Job<'a> {
             mask: None,
             series: None,
             nx: p.nx as usize,
+            trap_view: None,
+            trap: p.trap,
         }
     }
 
@@ -770,6 +794,26 @@ impl<'a> Job<'a> {
             }
             self.store.put(&mut row, i, o);
             row.set_stripe(i, trace.value());
+            let traps = if matches!(o, Outcome::Escaped { .. }) && trace.needs_refinement() {
+                self.trap_view.map_or_else(
+                    || trace.traps(),
+                    |view| {
+                        crate::trap::refine(
+                            view,
+                            self.plane,
+                            i,
+                            row.j,
+                            self.nx,
+                            self.max_iter,
+                            self.r2,
+                            self.trap,
+                        )
+                    },
+                )
+            } else {
+                trace.traps()
+            };
+            row.set_traps(i, traps);
         }
         its
     }
@@ -777,6 +821,9 @@ impl<'a> Job<'a> {
 
 /// Validate `p` and choose the tier.
 pub(crate) fn setup(view: &View, p: &Params) -> Result<(Plane, Tier), String> {
+    if p.columns.needs_trap() && !p.trap.valid() {
+        return Err("orbit-trap parameters must be finite".into());
+    }
     if p.ss == 0 || !p.nx.is_multiple_of(p.ss) || !p.ny.is_multiple_of(p.ss) {
         return Err("grid must be a whole number of pixels".into());
     }

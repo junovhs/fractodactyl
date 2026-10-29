@@ -18,6 +18,10 @@ pub struct Samples {
     pub bound: Option<Vec<f32>>,
     /// Stripe average.
     pub stripe: Option<Vec<f32>>,
+    /// Point trap: distance and iteration fraction.
+    pub trap_point: Option<Vec<[f32; 2]>>,
+    /// Line trap: distance and iteration fraction.
+    pub trap_line: Option<Vec<[f32; 2]>>,
 }
 
 impl Samples {
@@ -30,6 +34,8 @@ impl Samples {
             normal: set.has(Column::Normal).then(|| vec![0; n]),
             bound: set.has(Column::Bound).then(|| vec![0.0; n]),
             stripe: set.has(Column::Stripe).then(|| vec![0.0; n]),
+            trap_point: set.has(Column::TrapPoint).then(|| vec![[0.; 2]; n]),
+            trap_line: set.has(Column::TrapLine).then(|| vec![[0.; 2]; n]),
         }
     }
 
@@ -42,6 +48,8 @@ impl Samples {
             (Column::Normal, self.normal.is_some()),
             (Column::Bound, self.bound.is_some()),
             (Column::Stripe, self.stripe.is_some()),
+            (Column::TrapPoint, self.trap_point.is_some()),
+            (Column::TrapLine, self.trap_line.is_some()),
         ] {
             if on {
                 s = s.with(c);

@@ -70,6 +70,8 @@ pub fn render_refined(
     let cols = p
         .columns
         .without(Column::Stripe)
+        .without(Column::TrapPoint)
+        .without(Column::TrapLine)
         .with(Column::Class)
         .with(Column::De)
         .with(Column::Bound);
@@ -249,6 +251,8 @@ mod tests {
             columns: ColumnSet::of(&[Column::Bound]),
             threads: 1,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let (_, s, _, r) = render_refined(&view, &p, 2, 1e6).unwrap();

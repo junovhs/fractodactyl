@@ -390,7 +390,20 @@ impl Controller {
         graph: &str,
         values: &BTreeMap<String, f32>,
     ) -> Result<(fd_shade::Rgb8, String), String> {
-        if self.renderer.is_none() || self.source != source || self.graph != graph {
+        let settings = if source.starts_with("@random:") {
+            crate::style_places::sampling_values(graph, values)?
+        } else {
+            BTreeMap::new()
+        };
+        if self.renderer.is_none()
+            || self.source != source
+            || self.graph != graph
+            || (source.starts_with("@random:")
+                && self
+                    .generated
+                    .as_ref()
+                    .is_some_and(|p| p.settings != settings))
+        {
             let compiled = Graph::parse(graph)?.compile()?;
             let required = columns(&compiled);
             let (header, samples) = if let Some(seed) = source.strip_prefix("@random:") {
@@ -400,17 +413,16 @@ impl Controller {
                         .expect("bundled cameras")
                 });
                 if self.generated_key != source
-                    || self
-                        .generated
-                        .as_ref()
-                        .is_none_or(|p| required.iter().any(|c| !p.header.columns.has(c)))
+                    || self.generated.as_ref().is_none_or(|p| {
+                        p.settings != settings || required.iter().any(|c| !p.header.columns.has(c))
+                    })
                 {
                     let view = if self.generated_key == source {
                         self.generated.as_ref().unwrap().header.view.clone()
                     } else {
                         crate::style_places::choose(path, seed)
                     };
-                    self.generated = Some(crate::style_places::render(&view, &compiled)?);
+                    self.generated = Some(crate::style_places::render(&view, &compiled, settings)?);
                     self.generated_key = source.to_string();
                 }
                 let preview = self.generated.as_ref().unwrap();
@@ -525,7 +537,8 @@ pub(crate) fn run(
             let graph = INITIAL_LOOK.get().map_or(GRAPH, |(g, _)| g.as_str());
             let compiled = Graph::parse(graph)?.compile()?;
             let view = crate::style_places::choose(CAMERAS.get().unwrap(), seed);
-            let preview = crate::style_places::render(&view, &compiled)?;
+            let settings = crate::style_places::sampling_values(graph, &BTreeMap::new())?;
+            let preview = crate::style_places::render(&view, &compiled, settings)?;
             let out = output
                 .clone()
                 .unwrap_or_else(|| std::env::temp_dir().join("fd-style-check"));

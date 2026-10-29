@@ -456,6 +456,8 @@ pub(crate) fn run(argv: &[String]) -> Result<(), String> {
             std::thread::available_parallelism().map_or(1, |n| n.get()),
         )?,
         tier: None,
+        trap: Default::default(),
+
         stripe: Default::default(),
     };
     // STYL-10: --style shades with a style graph instead of a --look.
@@ -1591,6 +1593,8 @@ mod tests {
             columns: fd_samples::ColumnSet::default(),
             threads: 1,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let mut report = Report::default();
@@ -1849,6 +1853,8 @@ mod tests {
             columns: columns("nu,de,normal").unwrap(),
             threads: 1,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let look = fd_shade::by_name("studio").unwrap();
@@ -1901,6 +1907,8 @@ mod tests {
             columns: columns("nu,de,normal").unwrap(),
             threads: 4,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let deep = View {

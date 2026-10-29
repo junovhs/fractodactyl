@@ -3,7 +3,7 @@ use fd_fixed::{bits_for_digits, Float};
 use fd_kernel::{Bla, Params, StripeParams};
 use fd_samples::{Header, Samples, View};
 use fd_shade::style::{render::columns, Compiled};
-use std::time::Instant;
+use std::{collections::BTreeMap, time::Instant};
 
 pub const PATH: &str = include_str!("../../../docs/2026-10-20/series-frames/results/frames.txt");
 pub const SIZE: [u32; 2] = [320, 180];
@@ -79,16 +79,44 @@ pub struct Preview {
     pub header: Header,
     pub samples: Samples,
     pub seconds: f64,
+    pub settings: BTreeMap<String, f32>,
 }
-pub fn render(view: &View, graph: &Compiled) -> Result<Preview, String> {
+pub fn sampling_values(
+    graph: &str,
+    values: &BTreeMap<String, f32>,
+) -> Result<BTreeMap<String, f32>, String> {
+    Ok(fd_shade::style::Graph::parse(graph)?
+        .inputs()?
+        .into_iter()
+        .filter_map(|(name, input)| {
+            if ![
+                "stripe_window",
+                "stripe_freq",
+                "trap_point_re",
+                "trap_point_im",
+                "trap_angle",
+                "trap_offset",
+            ]
+            .contains(&name.as_str())
+            {
+                return None;
+            }
+            if let fd_shade::style::InputValue::Parameter { value, .. } = input {
+                Some((name.clone(), values.get(&name).copied().unwrap_or(value)))
+            } else {
+                None
+            }
+        })
+        .collect())
+}
+pub fn render(
+    view: &View,
+    graph: &Compiled,
+    settings: BTreeMap<String, f32>,
+) -> Result<Preview, String> {
     let started = Instant::now();
-    let parameter = |name: &str, default: f64| {
-        graph
-            .parameters
-            .iter()
-            .find(|(n, _)| n == name)
-            .map_or(default, |(_, v)| f64::from(*v))
-    };
+    let parameter =
+        |name: &str, default: f64| settings.get(name).map_or(default, |v| f64::from(*v));
     let p = Params {
         nx: SIZE[0] * 2,
         ny: SIZE[1] * 2,
@@ -98,6 +126,15 @@ pub fn render(view: &View, graph: &Compiled) -> Result<Preview, String> {
         columns: columns(graph),
         threads: std::thread::available_parallelism().map_or(1, |n| n.get().min(4)),
         tier: None,
+        trap: fd_kernel::TrapParams {
+            point: [
+                parameter("trap_point_re", 0.5),
+                parameter("trap_point_im", 0.5),
+            ],
+            angle: parameter("trap_angle", 0.),
+            offset: parameter("trap_offset", 0.),
+        },
+
         stripe: StripeParams {
             window: parameter("stripe_window", 16.) as u32,
             freq: parameter("stripe_freq", 5.),
@@ -117,6 +154,7 @@ pub fn render(view: &View, graph: &Compiled) -> Result<Preview, String> {
         header,
         samples,
         seconds: started.elapsed().as_secs_f64(),
+        settings,
     })
 }
 

@@ -1,0 +1,35 @@
+STYL-11 — full-orbit point/line traps (2026-10-28)
+
+Implemented optional trap_point/trap_line columns, each distance + iteration
+fraction, format minor 2. --columns +trap; --trap-point RE,IM; --trap-angle radians;
+--trap-offset distance. The shared CPU loop records z1 through escape, excluding
+z0. New style sources expose both distances and phases; bubbles.style demonstrates
+them. GPU styling uses an extra sample word only for graphs that need traps.
+The workspace inherits the new columns. Reserved sample-setting parameters are
+read from all graph defaults, including disconnected parameters, and generated
+samples refresh at the same camera when these settings change.
+
+Correctness required more than the proposed last-K or BLA-reference minima.
+The last-16 probe missed full line minima by factors 9–516. Even tight BLA paths
+changed some late minima. Those shortcuts were removed. A 1024-point oracle then
+found 5 failing distance values in plain f64 perturbation itself. The retained
+path propagates orbit uncertainty, bounds each minimum, and retries sensitive
+samples through the existing fixed-point orbit implementation. No duplicate
+production fractal formula was introduced.
+
+Validation: full workspace all-target check and strict Clippy passed. Kernel,
+sample codec and shading suites passed (77 tests; 5 pre-existing ignores), CLI
+style/film passed (15), viewer passed (7). New regression uses an independent
+256-bit direct recurrence on chaotic boundary samples, plus BLA caller coverage;
+sample codec round-trips nonzero trap data. Formatting/diff checks passed.
+
+scripts/check/STYL-11.py --fd target/release/fd --out target/styl11-check:
+exit 0 for correctness; 1024 independent mpmath points, 0 distances >2% error,
+max relative error 3.2669e-6, max phase error 2.9778e-8; bubbles PNG rendered.
+PERFORMANCE TARGET NOT MET: warm plain 4.0419 s, trap 9.8890 s (2.4466x), versus
+the requested <=1.15x. The faster unguarded version measured 1.0929x but failed
+the larger oracle and was not retained. Full details in target/styl11-check/report.json
+and /tmp/fractodactyl-styl11-*.log. Trap features are implemented and verified;
+the cost requirement remains open. Do not represent this issue as fully accepted.
+
+No Ishoo writes. Next: STYL-13 film route coverage, retaining this cost limitation.

@@ -132,6 +132,7 @@ fn render_inner(
     // The stripe column (STYL-09) is a CPU kernel column.
     if p.columns.has(Column::Bound)
         || p.columns.has(Column::Stripe)
+        || p.columns.needs_trap()
         || plane.tier == Tier::Scaled
         || plane.h_e < -800
         || plane.h_e > 100
@@ -554,6 +555,8 @@ fn window_main(@builtin(global_invocation_id) id:vec3<u32>){
             columns: ColumnSet::of(&[Column::Nu, Column::De, Column::Normal]),
             threads: 1,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let (expected_h, expected) = fd_kernel::render(&view, &p).unwrap();

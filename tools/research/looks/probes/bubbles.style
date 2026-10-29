@@ -1,0 +1,23 @@
+# Full-orbit point/line minima, with closest-approach phase driving the tint.
+version 1
+surface bubbles
+emission glow
+point = source trap_point
+line = source trap_line
+phase = source trap_point_phase
+normal = source normal
+point_width = param 0.3 range 0.001 2
+line_width = param 0.008 range 0.00001 0.1
+cell = boundary point point_width
+glint = boundary line line_width
+blue = color #135fa9
+gold = color #ffbb55
+tint = mix blue gold phase
+sun = vector -0.7 0.8
+slope = param 1.6
+relief = light normal slope sun
+lit = mul tint relief
+bubbles = mul lit cell
+glow_gain = param 0.25
+halo = mul tint glint
+glow = mul halo glow_gain

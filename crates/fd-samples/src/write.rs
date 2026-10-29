@@ -17,6 +17,8 @@ pub fn write<W: Write>(mut w: W, h: &Header, s: &Samples) -> Result<()> {
         s.normal.as_ref().map(Vec::len),
         s.bound.as_ref().map(Vec::len),
         s.stripe.as_ref().map(Vec::len),
+        s.trap_point.as_ref().map(Vec::len),
+        s.trap_line.as_ref().map(Vec::len),
     ];
     if lens.iter().flatten().any(|&l| l != n) {
         return Err(bad("column length does not match nx * ny"));
@@ -38,6 +40,18 @@ pub fn write<W: Write>(mut w: W, h: &Header, s: &Samples) -> Result<()> {
     }
     if let Some(v) = &s.stripe {
         put(&mut w, &mut buf, v.iter().map(|x| x.to_le_bytes()))?;
+    }
+    for values in [&s.trap_point, &s.trap_line].into_iter().flatten() {
+        put(
+            &mut w,
+            &mut buf,
+            values.iter().map(|v| {
+                let mut b = [0u8; 8];
+                b[..4].copy_from_slice(&v[0].to_le_bytes());
+                b[4..].copy_from_slice(&v[1].to_le_bytes());
+                b
+            }),
+        )?;
     }
     w.flush()
 }

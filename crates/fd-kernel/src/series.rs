@@ -298,6 +298,8 @@ mod tests {
                 columns: ColumnSet::of(&[Column::Class, Column::Nu, Column::De, Column::Normal]),
                 threads: 8,
                 tier: None,
+                trap: Default::default(),
+
                 stripe: Default::default(),
             };
             let orbit = reference(&view, &p).unwrap();
@@ -395,6 +397,8 @@ mod tests {
             columns: ColumnSet::of(&[Column::Class, Column::Nu, Column::De, Column::Normal]),
             threads: 8,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let frames = include_str!("../../../docs/2026-10-20/series-frames/results/frames.txt");
@@ -668,6 +672,8 @@ mod tests {
             columns: ColumnSet::of(&[Column::Class, Column::Nu, Column::De]),
             threads: 2,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let orbit = reference(&view, &p).unwrap();
@@ -709,6 +715,8 @@ mod tests {
             columns: ColumnSet::of(&[Column::Nu, Column::De]),
             threads: 2,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let (_, sp, _) = render_with(&view, &p, None).unwrap();

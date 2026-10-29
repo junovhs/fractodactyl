@@ -86,6 +86,19 @@ impl Reader {
                 f32::from_le_bytes(b.try_into().unwrap())
             })?);
         }
+        for (column, target) in [
+            (Column::TrapPoint, &mut s.trap_point),
+            (Column::TrapLine, &mut s.trap_line),
+        ] {
+            if want.has(column) {
+                *target = Some(self.col(column, |b| {
+                    [
+                        f32::from_le_bytes(b[..4].try_into().unwrap()),
+                        f32::from_le_bytes(b[4..].try_into().unwrap()),
+                    ]
+                })?);
+            }
+        }
         debug_assert!(s.class.len() == n);
         Ok(s)
     }

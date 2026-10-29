@@ -322,6 +322,10 @@ impl Compiler<'_> {
                     "nu" => (Scalar, "local_nu"),
                     // STYL-09: the stripe column, 14 bits above the class.
                     "stripe" => (Scalar, "f32(s.w >> 18u) / 16383.0"),
+                    "trap_point" => (Scalar, "style_traps(i).x"),
+                    "trap_point_phase" => (Scalar, "style_traps(i).y"),
+                    "trap_line" => (Scalar, "style_traps(i).z"),
+                    "trap_line_phase" => (Scalar, "style_traps(i).w"),
                     "normal" => (Vector, "normal"),
                     "gradient" => (Vector, "-normal * (2.0 / (max(de, 1e-20) * 0.69314718))"),
                     "tangent" => (Vector, "vec2<f32>(-normal.y, normal.x)"),
@@ -456,7 +460,7 @@ impl Compiler<'_> {
                     self.result.helpers = format!(
                         r#"
 fn style_field(i: u32, position: vec2<f32>, style_j: f32) -> {ty} {{
-    let s=samples[i];
+    let s=style_sample(i);
     if (((s.w >> 16u) & 3u)!=0u) {{return {ty}(0.0);}}
     let fields=style_fields(i);
     let de=fields.de;

@@ -335,12 +335,14 @@ pub(crate) fn iterate<A: Arithmetic, const D: bool, const B: bool, const L: bool
             if !A::EXTENDED && hold > 0 {
                 mu.multiply(2.0 * fr, 2.0 * fi);
             }
-            if B {
+            if B || (crate::stripe::error_on(trace) && !A::EXTENDED) {
                 let af = (fr * fr + fi * fi).sqrt() * (1.0 + 4.0 * U) + 1e-150; // >= |f|, f = z as computed
                 let ef = e + q[m] + 2.0 * U * af; // >= |z_exact - f|
-                let ad = dr.abs() + di.abs();
-                ed =
-                    (2.0 * (af + ef) * ed + 2.0 * ef * ad + 8.0 * U * (2.0 * af * ad + 1.0)) * SAFE;
+                if B {
+                    let ad = dr.abs() + di.abs();
+                    ed = (2.0 * (af + ef) * ed + 2.0 * ef * ad + 8.0 * U * (2.0 * af * ad + 1.0))
+                        * SAFE;
+                }
                 let (aw, ax) = (zr[m].abs() + zi[m].abs(), xr.abs() + xi.abs());
                 // Defect of the delta step against 2 A delta + delta^2 + dc_exact.
                 let rho = 8.0 * U * (2.0 * aw * ax + ax * ax + ar.abs() + ai.abs())
@@ -368,6 +370,13 @@ pub(crate) fn iterate<A: Arithmetic, const D: bool, const B: bool, const L: bool
         let f2 = fr * fr + fi * fi;
         if on(trace) {
             trace.record(n, fr, fi);
+            if crate::stripe::error_on(trace) {
+                trace.uncertainty(if !A::EXTENDED {
+                    e + q[m] + 4. * U * (fr.abs() + fi.abs())
+                } else {
+                    f64::INFINITY
+                });
+            }
         }
         if f2 > r2 {
             let (ez, ed) = if B {
@@ -416,7 +425,7 @@ pub(crate) fn iterate<A: Arithmetic, const D: bool, const B: bool, const L: bool
             f2 < delta2
         };
         if rebase || m == last {
-            if B {
+            if B || (crate::stripe::error_on(trace) && !A::EXTENDED) {
                 e += q[m] + 4.0 * U * f2.sqrt() + 1e-300; // delta := f, rounded, against A_m
             }
             if A::EXTENDED {
@@ -736,6 +745,8 @@ mod tests {
                 columns: ColumnSet::of(&[Column::Nu, Column::De, Column::Normal]),
                 threads: 1,
                 tier: None,
+                trap: Default::default(),
+
                 stripe: Default::default(),
             };
             let (header, samples) = crate::render(&view, &params).unwrap();

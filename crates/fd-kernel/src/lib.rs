@@ -27,6 +27,8 @@ mod sample;
 mod series;
 mod store;
 mod stripe;
+mod trap;
+pub use trap::TrapParams;
 mod view;
 mod zone;
 

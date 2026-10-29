@@ -57,6 +57,8 @@ pub fn load(path: &Path, threads: usize) -> Result<Case, String> {
         threads,
         columns: ColumnSet::of(&[Column::Nu, Column::De, Column::Normal]),
         tier: None,
+        trap: Default::default(),
+
         stripe: Default::default(),
     };
     let bits: u32 = number(fields[11])?;

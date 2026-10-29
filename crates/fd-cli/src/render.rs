@@ -9,7 +9,7 @@ use std::io::BufWriter;
 use std::time::Instant;
 
 /// Flags shared by `fd render` and `fd bench`.
-pub(crate) const FLAGS: [&str; 13] = [
+pub(crate) const FLAGS: [&str; 16] = [
     "re",
     "im",
     "width",
@@ -23,6 +23,9 @@ pub(crate) const FLAGS: [&str; 13] = [
     "o",
     "stripe-window",
     "stripe-freq",
+    "trap-point",
+    "trap-angle",
+    "trap-offset",
 ];
 
 pub(crate) fn run(argv: &[String]) -> Result<(), String> {
@@ -53,7 +56,7 @@ pub(crate) fn run(argv: &[String]) -> Result<(), String> {
     let gpu_perturb = crate::perturb_gpu::enabled(a.str("gpu-perturb"))?;
     let out = a.need("o")?;
     let (view, p) = job(&a)?;
-    if p.columns.has(Column::Stripe)
+    if (p.columns.has(Column::Stripe) || p.columns.needs_trap())
         && (gpu_perturb || a.str("zone").is_some() || a.str("refine").is_some())
     {
         return Err(
@@ -275,6 +278,8 @@ pub(crate) fn params(a: &Args) -> Result<Params, String> {
         columns: columns(a.str("columns").unwrap_or("nu,de,normal"))?,
         threads,
         tier: tier(a.str("kernel").unwrap_or("auto"))?,
+        trap: trap(a)?,
+
         stripe: stripe(a)?,
     })
 }
@@ -286,6 +291,30 @@ pub(crate) fn stripe(a: &Args) -> Result<StripeParams, String> {
         window: a.num("stripe-window", d.window)?,
         freq: a.num("stripe-freq", d.freq)?,
     })
+}
+
+pub(crate) fn trap(a: &Args) -> Result<fd_kernel::TrapParams, String> {
+    let point = a
+        .str("trap-point")
+        .unwrap_or("0.5,0.5")
+        .split(',')
+        .map(|v| {
+            v.parse::<f64>()
+                .map_err(|_| "--trap-point expects RE,IM".to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if point.len() != 2 {
+        return Err("--trap-point expects RE,IM".into());
+    }
+    let p = fd_kernel::TrapParams {
+        point: [point[0], point[1]],
+        angle: a.num("trap-angle", 0.)?,
+        offset: a.num("trap-offset", 0.)?,
+    };
+    if !p.valid() {
+        return Err("orbit-trap parameters must be finite".into());
+    }
+    Ok(p)
 }
 
 pub(crate) fn size(s: &str) -> Result<(u32, u32), String> {
@@ -318,12 +347,17 @@ pub(crate) fn columns(s: &str) -> Result<ColumnSet, String> {
     list.split(',')
         .filter(|c| !c.is_empty())
         .try_fold(start, |set, c| {
+            if c == "trap" {
+                return Ok(set.with(Column::TrapPoint).with(Column::TrapLine));
+            }
             let col = match c {
                 "nu" => Column::Nu,
                 "de" => Column::De,
                 "normal" => Column::Normal,
                 "bound" => Column::Bound,
                 "stripe" => Column::Stripe,
+                "trap_point" => Column::TrapPoint,
+                "trap_line" => Column::TrapLine,
                 _ => {
                     return Err(format!(
                         "--columns: unknown column {c:?} (nu, de, normal, bound, stripe)"

@@ -428,6 +428,8 @@ fn frame(
         columns: ColumnSet(fm.columns),
         threads,
         tier: None,
+        trap: Default::default(),
+
         stripe: Default::default(),
     };
     for (name, pass) in looks {

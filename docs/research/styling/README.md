@@ -117,6 +117,14 @@ Later spatial/image operators require explicit resource/pass lowering.
 
 ## GPU renderer (STYL-02)
 
+Orbit traps are available as `source trap_point`, `source trap_line`,
+`source trap_point_phase` and `source trap_line_phase`. Render samples with
+`fd bench ... --columns +trap -o traps.fds`, then try
+`fd style render tools/research/looks/probes/bubbles.style traps.fds -o bubbles.png`.
+Random-place generation requests these columns automatically. Optional graph
+defaults named `trap_point_re`, `trap_point_im`, `trap_angle`, `trap_offset`,
+`stripe_window`, and `stripe_freq` configure newly generated samples.
+
 `fd style render GRAPH INPUT.fds -o OUTPUT.png --runs 3` uses the existing adapter
 selection and normal lookup table. `--set name=value,...` updates scalar uniforms;
 `--time T` evaluates stateless animation. `source gradient` exposes the analytic

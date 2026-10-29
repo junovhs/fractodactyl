@@ -20,17 +20,23 @@ pub enum Column {
     /// `f32` stripe average over the last iterates before escape (STYL-09), in `[0, 1]`.
     /// Escaped samples only.
     Stripe = 5,
+    /// Full-orbit point-trap distance and iteration fraction (two f32 values).
+    TrapPoint = 6,
+    /// Full-orbit line-trap distance and iteration fraction (two f32 values).
+    TrapLine = 7,
 }
 
 impl Column {
     /// Every known column, in file (bit) order.
-    pub const ALL: [Column; 6] = [
+    pub const ALL: [Column; 8] = [
         Column::Class,
         Column::Nu,
         Column::De,
         Column::Normal,
         Column::Bound,
         Column::Stripe,
+        Column::TrapPoint,
+        Column::TrapLine,
     ];
 
     /// Bytes per element.
@@ -38,7 +44,7 @@ impl Column {
     pub const fn width(self) -> usize {
         match self {
             Column::Class => 1,
-            Column::Nu => 8,
+            Column::Nu | Column::TrapPoint | Column::TrapLine => 8,
             Column::De | Column::Bound | Column::Stripe => 4,
             Column::Normal => 2,
         }
@@ -78,6 +84,11 @@ impl ColumnSet {
     /// The set plus `c`.
     pub fn with(self, c: Column) -> ColumnSet {
         ColumnSet(self.0 | c.bit())
+    }
+
+    /// Whether any full-orbit trap channel is requested.
+    pub fn needs_trap(self) -> bool {
+        self.has(Column::TrapPoint) || self.has(Column::TrapLine)
     }
 
     /// Any derivative-based column requested (lets the kernel skip `dz/dc`).

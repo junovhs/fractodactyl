@@ -13,6 +13,8 @@ pub(crate) struct Row<'a> {
     normal: Option<&'a mut [u16]>,
     bound: Option<&'a mut [f32]>,
     stripe: Option<&'a mut [f32]>,
+    trap_point: Option<&'a mut [[f32; 2]]>,
+    trap_line: Option<&'a mut [[f32; 2]]>,
 }
 
 impl<'a> Row<'a> {
@@ -23,6 +25,8 @@ impl<'a> Row<'a> {
         let mut normal = s.normal.as_deref_mut().map(|v| v.chunks_mut(nx));
         let mut bound = s.bound.as_deref_mut().map(|v| v.chunks_mut(nx));
         let mut stripe = s.stripe.as_deref_mut().map(|v| v.chunks_mut(nx));
+        let mut trap_point = s.trap_point.as_deref_mut().map(|v| v.chunks_mut(nx));
+        let mut trap_line = s.trap_line.as_deref_mut().map(|v| v.chunks_mut(nx));
         (s.class.chunks_mut(nx).enumerate())
             .map(|(j, class)| Row {
                 j,
@@ -32,6 +36,8 @@ impl<'a> Row<'a> {
                 normal: normal.as_mut().and_then(Iterator::next),
                 bound: bound.as_mut().and_then(Iterator::next),
                 stripe: stripe.as_mut().and_then(Iterator::next),
+                trap_point: trap_point.as_mut().and_then(Iterator::next),
+                trap_line: trap_line.as_mut().and_then(Iterator::next),
             })
             .collect()
     }
@@ -41,6 +47,14 @@ impl<'a> Row<'a> {
     pub(crate) fn set_stripe(&mut self, i: usize, v: f32) {
         if let Some(s) = self.stripe.as_deref_mut() {
             s[i] = v;
+        }
+    }
+    pub(crate) fn set_traps(&mut self, i: usize, v: [[f32; 2]; 2]) {
+        if let Some(s) = &mut self.trap_point {
+            s[i] = v[0]
+        }
+        if let Some(s) = &mut self.trap_line {
+            s[i] = v[1]
         }
     }
 }

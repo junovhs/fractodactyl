@@ -37,6 +37,8 @@ fn every_column_round_trips_bit_exactly() {
         s.de.as_mut().unwrap()[i] = i as f32 * 0.5;
         s.normal.as_mut().unwrap()[i] = (i * 4099) as u16;
         s.bound.as_mut().unwrap()[i] = 1e-6;
+        s.trap_point.as_mut().unwrap()[i] = [i as f32 * 0.01, (i % 7) as f32 / 7.];
+        s.trap_line.as_mut().unwrap()[i] = [i as f32 * 0.002, (i % 11) as f32 / 11.];
     }
     let p = path("all");
     write(std::fs::File::create(&p).unwrap(), &h, &s).unwrap();

@@ -1,4 +1,4 @@
-# Sample file format (`.fds`) — v1.0
+# Sample file format (`.fds`) — v1.2
 
 Palette-independent renderer output (BASE-01, DEC-07). A render writes mathematical
 results once; any number of appearance passes read them without recomputing anything.
@@ -26,7 +26,7 @@ All sections start on an 8-byte boundary; padding bytes are zero.
 |---:|---|---|
 | 0 | `[u8; 8]` | magic `FDSAMPLE` |
 | 8 | `u16` | major version (`1`) — a reader refuses other majors |
-| 10 | `u16` | minor version (`1`; `0` before the `stripe` column) — additive changes only |
+| 10 | `u16` | minor version (`2`; `1` added stripe, `2` added orbit traps) — additive changes only |
 | 12 | `u32` | column bitmask (below); bit 0 must be set |
 | 16 | `u32` | `nx`: samples per row |
 | 20 | `u32` | `ny`: rows |
@@ -64,6 +64,20 @@ separate, axis-aligned form: see ADDRESS.md.
 | 3 | `normal` | `u16` | 2 | screen-space angle of `z_n / (∂z_n/∂c)`, in turns × 65536 (x right, y down) |
 | 4 | `bound` | `f32` | 4 | absolute error bound on `nu`; only with evidence ≥ Bounded (0 otherwise; LOD.md) |
 | 5 | `stripe` | `f32` | 4 | stripe average: mean of `0.5 + 0.5 sin(k arg z_i)` over the last `K` iterates up to `z_n`, interpolated with `1 − log2(ln|z_n| / ln R)` from the window ending at `z_{n−1}` (minor 1; STYL-09) |
+| 6 | `trap_point` | `[f32; 2]` | 8 | full-orbit minimum distance to the configured point, and its iteration fraction `n_min/n_escape` |
+| 7 | `trap_line` | `[f32; 2]` | 8 | full-orbit minimum perpendicular distance to the configured line, and its iteration fraction |
+
+`--columns +trap` requests both trap channels. Iterates run from `z_1` through the
+escape iterate, excluding the trivial `z_0=0`. Non-escaped samples contain zeros.
+Defaults: point `(0.5,0.5)`, line the real axis. `--trap-point RE,IM`,
+`--trap-angle RADIANS` and `--trap-offset DISTANCE` configure them; the line distance
+is `abs(-sin(angle)*Re(z) + cos(angle)*Im(z) - offset)`. Traps currently require
+full CPU perturbation: series and BLA stepping decline rather than omit iterates.
+An interval guard tracks uncertainty in the minima and retries sensitive samples
+through the shared fixed-point orbit engine. This can cost substantially more than
+rendering without traps; a visually correct escape alone does not validate its
+minimum over the entire orbit.
+The trap values are mathematical orbit coordinates, not distances in output pixels.
 
 `n` is the number of iterations taken when `|z_n|` first exceeds the escape radius.
 `nu`, `de` and `normal` are meaningful only for `Escaped` samples; writers store 0

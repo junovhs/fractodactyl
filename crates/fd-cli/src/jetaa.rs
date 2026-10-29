@@ -284,6 +284,8 @@ mod tests {
             columns: crate::render::columns("nu,de,normal").unwrap(),
             threads: 2,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let (_, s) = render(&view, &p).unwrap();
@@ -364,6 +366,8 @@ mod bench {
             columns: crate::render::columns("nu,de,normal").unwrap(),
             threads: 4,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let (_, s) = fd_kernel::render(&view, &p).unwrap();

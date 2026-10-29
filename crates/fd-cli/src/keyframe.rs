@@ -676,6 +676,8 @@ mod tests {
             columns: crate::render::columns("nu").unwrap(),
             threads: 1,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let mut k = Keyframes::new("0", "0", 4.0, (320, 180), 2, &p, None, None);
@@ -702,6 +704,8 @@ mod tests {
             columns: crate::render::columns("nu").unwrap(),
             threads: 1,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let k = Keyframes::new("0", "0", 4.0, (2, 2), 2, &p, None, None);

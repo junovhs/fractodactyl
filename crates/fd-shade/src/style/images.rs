@@ -348,7 +348,7 @@ fn apply(@builtin(global_invocation_id) gid:vec3<u32>){{
             r#"{prefix}
 struct Raster {{ {members} }}
 fn evaluate(i:u32,position:vec2<f32>,style_j:f32)->Raster {{
- let s=samples[i];
+ let s=style_sample(i);
  var mark=vec3<f32>(0.0);
  if (((s.w>>16u)&3u)!=0u && ((s.w>>16u)&3u)!=1u && p.dims.w==0u) {{mark=vec3<f32>(0.25,0.0,0.25);}}
  let fields=style_fields(i);let de=fields.de;let normal=fields.normal;let local_nu=fields.local_nu;

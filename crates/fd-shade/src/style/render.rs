@@ -18,6 +18,8 @@ pub fn columns(c: &Compiled) -> ColumnSet {
             "gradient" => set.with(Column::De).with(Column::Normal),
             "normal" | "tangent" => set.with(Column::Normal),
             "stripe" => set.with(Column::Stripe),
+            "trap_point" | "trap_point_phase" => set.with(Column::TrapPoint),
+            "trap_line" | "trap_line_phase" => set.with(Column::TrapLine),
             _ => set,
         };
     }
@@ -161,6 +163,8 @@ impl StyleRenderer {
                 Column::De => s.de.as_ref().map(Vec::len),
                 Column::Normal => s.normal.as_ref().map(Vec::len),
                 Column::Stripe => s.stripe.as_ref().map(Vec::len),
+                Column::TrapPoint => s.trap_point.as_ref().map(Vec::len),
+                Column::TrapLine => s.trap_line.as_ref().map(Vec::len),
                 _ => None,
             };
             if len != Some(n) {
@@ -179,7 +183,7 @@ impl StyleRenderer {
             .checked_mul(height as u64)
             .ok_or("style image size overflow")?;
         let input_bytes = (n as u64)
-            .checked_mul(16)
+            .checked_mul(if columns(&graph).needs_trap() { 32 } else { 16 })
             .ok_or("style sample bytes overflow")?;
         let alignment = device.limits().min_storage_buffer_offset_alignment as u64;
         let (image_layout, atlas_bytes) = graph
@@ -203,7 +207,8 @@ impl StyleRenderer {
         {
             return Err("style exceeds GPU dispatch limits".into());
         }
-        let mut raw = Vec::with_capacity(n * 4);
+        let trap_stride = if columns(&graph).needs_trap() { 2 } else { 1 };
+        let mut raw = Vec::with_capacity(n * 4 * trap_stride);
         let origin = s
             .nu
             .as_ref()
@@ -230,9 +235,20 @@ impl StyleRenderer {
                 de.to_bits(),
                 normal as u32 | ((s.class[i].0 as u32 & 3) << 16) | (stripe << 18),
             ]);
+            if trap_stride == 2 {
+                let point = s.trap_point.as_ref().map_or([0.; 2], |v| v[i]);
+                let line = s.trap_line.as_ref().map_or([0.; 2], |v| v[i]);
+                raw.extend([
+                    point[0].to_bits(),
+                    point[1].to_bits(),
+                    line[0].to_bits(),
+                    line[1].to_bits(),
+                ]);
+            }
         }
         let mut params = vec![0u32; 12 + 64 * 4 + 12 + 64];
         params[..4].copy_from_slice(&[h.nx, h.ny, h.ss, 0]);
+        params[11] = trap_stride as u32;
         params[8..10].copy_from_slice(&[origin as u32, (origin >> 32) as u32]);
         for (i, (_, v)) in graph.parameters.iter().enumerate() {
             params[12 + i * 4] = v.to_bits();

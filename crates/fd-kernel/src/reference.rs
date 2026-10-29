@@ -191,6 +191,8 @@ mod tests {
                     "scaled" => Some(Tier::Scaled),
                     _ => None,
                 },
+                trap: Default::default(),
+
                 stripe: Default::default(),
             };
             let (r, _) = reference(&view, &p).unwrap();

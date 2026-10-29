@@ -118,6 +118,8 @@ fn gpu_perturb_checkpoints() {
             columns: ColumnSet::of(&[Column::Nu]),
             threads: 1,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let (r, _) = reference(&view, &p).unwrap();
@@ -374,6 +376,8 @@ fn main(@builtin(global_invocation_id) id:vec3<u32>){let i=id.x;let a=24u*i;if(a
             columns: ColumnSet::of(&[Column::Nu]),
             threads: 1,
             tier: None,
+            trap: Default::default(),
+
             stripe: Default::default(),
         };
         let (r, _) = reference(&view, &p).unwrap();

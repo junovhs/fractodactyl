@@ -13,6 +13,8 @@ struct Layer { surface: vec4<f32>, emission: vec4<f32> }
 @group(0) @binding(1) var<storage, read_write> hdr: array<Layer>;
 @group(0) @binding(2) var<uniform> p: Params;
 @group(0) @binding(3) var<storage, read> unit: array<vec2<f32>>;
+fn style_sample(i:u32)->vec4<u32> { return samples[i*max(p.origin.w,1u)]; }
+fn style_traps(i:u32)->vec4<f32> { return bitcast<vec4<f32>>(samples[i*2u+1u]); }
 
 fn style_phase(bits: vec2<u32>, frequency: f32) -> f32 {
     return bitcast<f32>(to_f32_bits(rem_euclid_1(mul_f64(from_f64(bits.x, bits.y), from_f32(bitcast<u32>(frequency))))));
@@ -56,7 +58,7 @@ fn clean_color(c: vec3<f32>) -> vec3<f32> {
 }
 struct SampleFields { de: f32, local_nu: f32, normal: vec2<f32> }
 fn style_fields(i: u32) -> SampleFields {
-    let s=samples[i];
+    let s=style_sample(i);
     return SampleFields(max(bitcast<f32>(s.z),0.0)*style_scale(),bitcast<f32>(to_f32_bits(add_f64(from_f64(s.x,s.y),from_f64(p.origin.x,p.origin.y ^ 0x80000000u)))),unit[s.w & 65535u]);
 }
 // Reconstruction is shared by pointwise and image graphs. Integrate shaded
@@ -83,7 +85,7 @@ fn style_weight(sample_xy: vec2<u32>, pixel: vec2<u32>) -> f32 {
 }
 // GRAPH_HELPERS
 fn evaluate(i: u32, position: vec2<f32>, style_j: f32) -> Layer {
-    let s = samples[i];
+    let s = style_sample(i);
     let kind = (s.w >> 16u) & 3u;
     if (kind != 0u) {
         var color = vec3<f32>(0.0);
