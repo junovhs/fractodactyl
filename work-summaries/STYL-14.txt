@@ -1,0 +1,41 @@
+STYL-14 — arbitrary style graphs in the styling workspace
+2026-10-28; branch codex/styl-14-workspace-controls
+
+Removed the workbench-only import restriction. Controls now come from the parsed
+graph: scalar parameters, sRGB colors, and vector X/Y components. Existing
+workbench labels/ranges and GPU uniform reuse remain. Optional param VALUE range
+MIN MAX annotations survive saving and do not change compiled shading. Negative
+parameter defaults remain editable. Missing sample columns are named explicitly.
+The preset selector identifies an opened graph instead of naming a bundled preset.
+
+Changed fd-shade's graph metadata/parser, fd-viewer's workspace and control CSS,
+the styling usage notes, and focused regression tests. No dependency added.
+
+Three new tests cover range metadata/validation, real fire/metallic graph controls
+and saved edits, and actual workspace-to-CLI render parity. The integration check
+edits parameter/color/vector inputs, verifies changed pixels, compares saved
+previews byte-for-byte with fd style render, checks missing Stripe diagnostics,
+and verifies input graphs/samples are untouched.
+
+Verification (all commands exit 0; builds bounded to 4 workers):
+- cargo check -p fd-viewer -p fd-cli --all-targets --locked
+- cargo build -p fd-viewer -p fd-cli --bins --locked
+- cargo test -p fd-viewer --locked: 4 passed
+- cargo test -p fd-shade --locked: 27 passed, 1 existing ignored test
+- cargo test -p fd-cli --test style --test film --locked: 15 passed
+- cargo clippy -p fd-viewer -p fd-shade -p fd-cli --all-targets --locked -- -D warnings
+- cargo fmt --all --check; git diff --check
+- target/debug/fd-viewer --style --check --samples
+  crates/fd-shade/src/gpu/frozen/fixture.fds --style-output target/styl14-workbench-check:
+  6 presets replay identically; 21 controls visibly change pixels and reuse GPU
+  resources; one sample upload; saved graph replays; samples remain unchanged.
+
+The old binary rejects fire.style (exit 2), reproducing the original blocker.
+The old workbench check also failed on phase 0 -> 1 (equivalent full-cycle values);
+its check now uses fractional-range changes, making that regression check useful.
+Logs: /tmp/fractodactyl-styl14-{build,viewer-tests,shade-tests,cli-tests,clippy,workbench}.log
+
+Ishoo was used only as reference; no Ishoo records were modified. The pre-existing
+AGENTS.md edit was left intact. Native control appearance was not manually checked;
+behavior verification used the real headless workspace and CLI entry points.
+Next suggested issue: STYL-15 (random-place previews). No STYL-15 work started.

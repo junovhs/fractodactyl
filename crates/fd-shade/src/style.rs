@@ -38,6 +38,14 @@ pub struct Graph {
     output: Option<String>,
 }
 
+/// Literal inputs an editor can expose without duplicating the graph grammar.
+#[derive(Clone, Debug, PartialEq)]
+pub enum InputValue {
+    Parameter { value: f32, range: Option<[f32; 2]> },
+    Color(String),
+    Vector([f32; 2]),
+}
+
 /// Reusable generated pointwise body. Neighborhood passes are explicit extensions,
 /// never hidden inside a node. Uniform values do not participate in pipeline keys.
 #[derive(Clone, Debug)]
@@ -62,6 +70,60 @@ pub struct Compiled {
 pub const STYLE_TAPS: u32 = 4;
 
 impl Graph {
+    /// Return all editable literals, including disconnected nodes. Compilation
+    /// still evaluates only reachable nodes.
+    pub fn inputs(&self) -> Result<Vec<(String, InputValue)>, String> {
+        self.nodes
+            .iter()
+            .filter_map(|(name, node)| {
+                let a = &node.args;
+                let bad = || format!("node {name}: invalid inputs for {}", node.op);
+                let number = |s: &str| {
+                    s.parse::<f32>()
+                        .ok()
+                        .filter(|v| v.is_finite())
+                        .ok_or_else(bad)
+                };
+                let value = match node.op.as_str() {
+                    "param" => (|| {
+                        let range = match a.as_slice() {
+                            [_] => None,
+                            [_, annotation, min, max] if annotation == "range" => {
+                                let (min, max) = (number(min)?, number(max)?);
+                                if min >= max || !(max - min).is_finite() {
+                                    return Err(bad());
+                                }
+                                Some([min, max])
+                            }
+                            _ => return Err(bad()),
+                        };
+                        let value = number(&a[0])?;
+                        if range.is_some_and(|[min, max]| value < min || value > max) {
+                            return Err(bad());
+                        }
+                        Ok(InputValue::Parameter { value, range })
+                    })(),
+                    "color" => match a.as_slice() {
+                        [hex]
+                            if hex.strip_prefix('#').is_some_and(|h| {
+                                h.len() == 6 && h.bytes().all(|c| c.is_ascii_hexdigit())
+                            }) =>
+                        {
+                            Ok(InputValue::Color(hex.clone()))
+                        }
+                        _ => Err(bad()),
+                    },
+                    "vector" => match a.as_slice() {
+                        [x, y] => number(x).and_then(|x| Ok(InputValue::Vector([x, number(y)?]))),
+                        _ => Err(bad()),
+                    },
+                    _ => return None,
+                };
+                Some(value.map(|value| (name.clone(), value)))
+            })
+            .collect()
+    }
+
     /// Read graph v1 text without creating a GPU device.
     pub fn parse(text: &str) -> Result<Self, String> {
         if text.len() > 262_144 {
@@ -113,12 +175,14 @@ impl Graph {
         if output.is_none() && (surface.is_none() || emission.is_none()) {
             return Err("style needs surface/emission or output IMAGE".into());
         }
-        Ok(Self {
+        let graph = Self {
             nodes,
             surface: surface.unwrap_or_default(),
             emission: emission.unwrap_or_default(),
             output,
-        })
+        };
+        graph.inputs()?;
+        Ok(graph)
     }
 
     /// DEC-33: resolve reachable values once and fuse pure shared expressions.
@@ -239,7 +303,7 @@ impl Compiler<'_> {
                     "0.0".into(),
                 )
             }
-            "param" if a.len() == 1 => {
+            "param" if a.len() == 1 || a.len() == 4 => {
                 let value = number(&a[0])?;
                 let index = self.result.parameters.len();
                 if index >= 64 {
@@ -560,5 +624,42 @@ fn style_flow(i: u32, style_j: f32, direction: vec2<f32>, distance: f32, current
         self.visiting.remove(name);
         self.values.insert(name.into(), value.clone());
         Ok(value)
+    }
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::*;
+
+    #[test]
+    fn parameter_ranges_are_editor_metadata_and_validate_at_parse_time() {
+        let source = "version 1\nsurface lit\nemission black\nblack = color #000000\nwhite = color #ffffff\ngain = param 0.6\nlit = mul white gain\n";
+        let annotated = source.replace("param 0.6", "param 0.6 range -1 2");
+        let plain = Graph::parse(source).unwrap().compile().unwrap();
+        let graph = Graph::parse(&annotated).unwrap();
+        assert!(graph.inputs().unwrap().contains(&(
+            "gain".into(),
+            InputValue::Parameter {
+                value: 0.6,
+                range: Some([-1., 2.])
+            }
+        )));
+        let compiled = graph.compile().unwrap();
+        assert_eq!(plain.body, compiled.body);
+        assert_eq!(plain.parameters, compiled.parameters);
+        for invalid in [
+            "range 2 -1",
+            "range 1 1",
+            "range NaN 2",
+            "range 0 0.5",
+            "range 0",
+            "limits 0 2",
+        ] {
+            assert!(
+                Graph::parse(&source.replace("param 0.6", &format!("param 0.6 {invalid}")))
+                    .is_err(),
+                "{invalid}"
+            );
+        }
     }
 }

@@ -3,11 +3,11 @@ use base64::Engine;
 use dioxus::prelude::*;
 use fd_shade::style::{
     render::{columns, StyleRenderer},
-    Graph,
+    Graph, InputValue,
 };
 use serde::Deserialize;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::PathBuf,
     sync::{mpsc, Arc, Mutex, OnceLock},
     time::Duration,
@@ -37,11 +37,19 @@ fn defaults() -> BTreeMap<String, f32> {
 }
 fn load_look(path: &std::path::Path) -> Result<(String, BTreeMap<String, f32>), String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let compiled = Graph::parse(&text)?.compile()?;
-    let imported = compiled.parameters.into_iter().collect::<BTreeMap<_, _>>();
-    if imported.keys().ne(defaults().keys()) {
-        return Err("Open a look saved by this styling workspace. Other graphs can render with fd style render.".into());
-    }
+    let graph = Graph::parse(&text)?;
+    graph.compile()?;
+    let imported = graph
+        .inputs()?
+        .into_iter()
+        .filter_map(|(name, value)| {
+            if let InputValue::Parameter { value, .. } = value {
+                Some((name, value))
+            } else {
+                None
+            }
+        })
+        .collect();
     Ok((text, imported))
 }
 fn settings(p: &Preset) -> BTreeMap<String, f32> {
@@ -53,20 +61,111 @@ fn export(graph: &str, values: &BTreeMap<String, f32>) -> String {
     graph
         .lines()
         .map(|line| {
-            if let Some((name, rhs)) = line.split_once(" = param ") {
-                format!(
-                    "{name} = param {}",
-                    values
-                        .get(name)
-                        .map_or_else(|| rhs.to_string(), ToString::to_string)
-                )
+            let mut fields: Vec<_> = line.split_whitespace().map(String::from).collect();
+            if fields.len() >= 4 && fields[1] == "=" && fields[2] == "param" {
+                if let Some(value) = values.get(&fields[0]) {
+                    fields[3] = value.to_string();
+                    return fields.join(" ");
+                }
+            }
+            line.into()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}
+
+fn replace_literal(graph: &str, name: &str, literal: &str) -> String {
+    graph
+        .lines()
+        .map(|line| {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            if fields.len() >= 3 && fields[0] == name && fields[1] == "=" {
+                format!("{name} = {literal}")
             } else {
-                line.into()
+                line.to_string()
             }
         })
         .collect::<Vec<_>>()
         .join("\n")
         + "\n"
+}
+
+#[derive(Clone)]
+struct NumberControl {
+    name: String,
+    label: String,
+    group: &'static str,
+    min: f32,
+    max: f32,
+    step: f32,
+    /// None means a uniform parameter; vectors edit the graph literal.
+    axis: Option<usize>,
+    value: f32,
+}
+
+fn number_controls(inputs: &[(String, InputValue)]) -> Vec<NumberControl> {
+    let mut controls = Vec::new();
+    for (name, input) in inputs {
+        match input {
+            InputValue::Parameter { value, range } => {
+                let known = CONTROLS.iter().find(|c| c.name == name);
+                // Include negative defaults rather than silently clamping them to zero.
+                let [min, max] = range.unwrap_or_else(|| {
+                    known.map_or([value.min(0.) * 2., (2. * value.abs()).max(1.)], |c| {
+                        [c.min, c.max]
+                    })
+                });
+                controls.push(NumberControl {
+                    name: name.clone(),
+                    label: known.map_or_else(|| name.replace('_', " "), |c| c.label.into()),
+                    group: known.map_or("Parameters", |c| c.group),
+                    min,
+                    max,
+                    step: if range.is_none() {
+                        known.map_or((max - min) / 200., |c| c.step)
+                    } else {
+                        (max - min) / 200.
+                    },
+                    axis: None,
+                    value: *value,
+                });
+            }
+            InputValue::Vector(vector) => {
+                for (axis, value) in vector.iter().enumerate() {
+                    controls.push(NumberControl {
+                        name: name.clone(),
+                        label: format!("{} · {}", name.replace('_', " "), ["X", "Y"][axis]),
+                        group: "Vectors",
+                        min: -1.,
+                        max: 1.,
+                        step: 0.01,
+                        axis: Some(axis),
+                        value: *value,
+                    });
+                }
+            }
+            InputValue::Color(_) => {}
+        }
+    }
+    controls
+}
+
+fn edit_vector(graph: &str, name: &str, axis: usize, value: f32) -> Result<String, String> {
+    let inputs = Graph::parse(graph)?.inputs()?;
+    let vector = inputs
+        .iter()
+        .find(|(n, _)| n == name)
+        .ok_or("missing vector")?;
+    let InputValue::Vector(mut xy) = vector.1 else {
+        return Err("expected vector".into());
+    };
+    xy[axis] = value;
+    Ok(replace_literal(
+        graph,
+        name,
+        &format!("vector {} {}", xy[0], xy[1]),
+    ))
 }
 
 #[derive(Clone, Copy)]
@@ -269,6 +368,7 @@ struct Controller {
     source: String,
     graph: String,
     renderer: Option<StyleRenderer>,
+    parameters: BTreeSet<String>,
 }
 impl Controller {
     fn new() -> Self {
@@ -276,6 +376,7 @@ impl Controller {
             source: String::new(),
             graph: String::new(),
             renderer: None,
+            parameters: BTreeSet::new(),
         }
     }
     fn frame(
@@ -288,14 +389,32 @@ impl Controller {
             let compiled = Graph::parse(graph)?.compile()?;
             let mut reader = fd_samples::Reader::open(std::path::Path::new(source))
                 .map_err(|e| e.to_string())?;
-            let samples = reader.read(columns(&compiled)).map_err(|e| e.to_string())?;
-            self.renderer = Some(StyleRenderer::new(compiled, &reader.header, &samples)?);
+            let required = columns(&compiled);
+            let missing = required
+                .iter()
+                .filter(|&c| !reader.header.columns.has(c))
+                .map(|c| format!("{c:?}"))
+                .collect::<Vec<_>>();
+            if !missing.is_empty() {
+                return Err(format!("This look needs missing sample columns: {}. Open samples rendered with these columns.", missing.join(", ")));
+            }
+            let samples = reader.read(required).map_err(|e| e.to_string())?;
+            let parameters = compiled
+                .parameters
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect();
+            let renderer = StyleRenderer::new(compiled, &reader.header, &samples)?;
+            self.renderer = Some(renderer);
+            self.parameters = parameters;
             self.source = source.into();
             self.graph = graph.into();
         }
         let renderer = self.renderer.as_mut().unwrap();
         for (name, value) in values {
-            renderer.set_parameter(name, *value)?;
+            if self.parameters.contains(name) {
+                renderer.set_parameter(name, *value)?;
+            }
         }
         renderer.set_reconstruction(1.0, [0.5, 0.5])?;
         let image = renderer.frame(0., true)?;
@@ -398,7 +517,29 @@ fn Workspace() -> Element {
             .map(|(g, _)| g.clone())
             .unwrap_or_else(|| GRAPH.to_string())
     });
-    let mut selected = use_signal(|| 0usize);
+    let mut selected = use_signal(|| {
+        if INITIAL_LOOK.get().is_some() {
+            usize::MAX
+        } else {
+            0
+        }
+    });
+    let inputs = use_memo(move || {
+        Graph::parse(&graph())
+            .and_then(|g| g.inputs())
+            .unwrap_or_default()
+    });
+    let controls = number_controls(&inputs());
+    let colors = inputs()
+        .into_iter()
+        .filter_map(|(name, input)| {
+            if let InputValue::Color(hex) = input {
+                Some((name, hex))
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>();
     let mut image = use_signal(String::new);
     let mut pinned = use_signal(String::new);
     let mut compare = use_signal(|| false);
@@ -464,7 +605,10 @@ fn Workspace() -> Element {
         }
     });
     let choices = presets();
-    let description = choices[selected()].description.clone();
+    let description = choices.get(selected()).map_or_else(
+        || "Controls from the open style graph.".into(),
+        |p| p.description.clone(),
+    );
     let showing = if compare() && !pinned().is_empty() {
         pinned()
     } else {
@@ -494,9 +638,9 @@ fn Workspace() -> Element {
                         }
                     }, "Save look…" }
                     button { onclick: move |_| async move {
-                        if let Some(file) = rfd::AsyncFileDialog::new().add_filter("Workspace look", &["style"]).pick_file().await {
+                        if let Some(file) = rfd::AsyncFileDialog::new().add_filter("Style graph", &["style"]).pick_file().await {
                             let loaded = load_look(file.path());
-                            match loaded { Ok((text,imported))=>{ graph.set(text);values.set(imported);note.set(format!("Opened {}",file.path().display())); }, Err(e)=>error.set(e) }
+                            match loaded { Ok((text,imported))=>{ graph.set(text);values.set(imported);selected.set(usize::MAX);note.set(format!("Opened {}",file.path().display())); }, Err(e)=>error.set(e) }
                         }
                     }, "Open look…" }
                     button { disabled:image().is_empty() || busy, onclick: move |_| async move {
@@ -533,21 +677,43 @@ fn Workspace() -> Element {
                                 if let Some(p) = presets().get(index) { selected.set(index);graph.set(GRAPH.into());values.set(settings(p));note.set(String::new()); }
                             }
                         },
+                            if selected() == usize::MAX { option { value:"{usize::MAX}", disabled:true, "Opened look" } }
                             for (index,preset) in choices.iter().enumerate() { option { value:"{index}", "{preset.name}" } }
                         }
                         p { "{description}" }
-                        button { class:"reset", onclick: move |_| {graph.set(GRAPH.into());values.set(settings(&presets()[selected()]));}, "Reset this preset" }
+                        button { class:"reset", disabled:selected()==usize::MAX, onclick: move |_| {graph.set(GRAPH.into());values.set(settings(&presets()[selected()]));}, "Reset this preset" }
                     }
-                    for group in ["Shape","Light & material","Color & emission","Mist","Finish"] {
+                    for group in ["Shape","Light & material","Color & emission","Mist","Finish","Parameters","Vectors"] {
+                      if controls.iter().any(|c| c.group == group) {
                         details { open:true,
                             summary { "{group}" }
                             if group=="Mist" { p { class:"hint", "Mist spreads the cool backlight along curves. Raise Cool backlight to give it a source." } }
-                            for control in CONTROLS.iter().filter(|c|c.group==group).copied() {
+                            for control in controls.iter().filter(|c|c.group==group).cloned() {
                                 div { class:"control",
-                                    label { r#for:control.name, "{control.label}" }
-                                    output { "{values().get(control.name).copied().unwrap_or_default():.3}" }
-                                    input { id:control.name, r#type:"range", min:"{control.min}",max:"{control.max}",step:"{control.step}",value:"{values().get(control.name).copied().unwrap_or_default()}",
-                                        oninput:move |e| { if let Ok(value)=e.value().parse::<f32>() { values.write().insert(control.name.into(),value.clamp(control.min,control.max)); } }
+                                    label { r#for:format!("{}-{:?}",control.name,control.axis), "{control.label}" }
+                                    output { "{control.axis.map_or_else(|| values().get(&control.name).copied().unwrap_or(control.value), |_| control.value):.3}" }
+                                    input { id:format!("{}-{:?}",control.name,control.axis), r#type:if control.axis.is_some() {"number"} else {"range"},
+                                        min:if control.axis.is_none() {Some(control.min.to_string())} else {None},
+                                        max:if control.axis.is_none() {Some(control.max.to_string())} else {None},
+                                        step:"{control.step}",value:"{control.axis.map_or_else(|| values().get(&control.name).copied().unwrap_or(control.value), |_| control.value)}",
+                                        oninput:move |e| { if let Ok(value)=e.value().parse::<f32>() { if value.is_finite() {
+                                            if let Some(axis) = control.axis {
+                                                match edit_vector(&graph(), &control.name, axis, value) { Ok(text)=>graph.set(text), Err(e)=>error.set(e) }
+                                            } else { values.write().insert(control.name.clone(),value.clamp(control.min,control.max)); }
+                                        } } }
+                                    }
+                                }
+                            }
+                        }
+                      }
+                    }
+                    if !colors.is_empty() {
+                        details { open:true, summary { "Colors" }
+                            for (name, hex) in colors {
+                                div { class:"control",
+                                    label { r#for:format!("color-{name}"), "{name}" }
+                                    input { id:format!("color-{name}"), r#type:"color", value:hex,
+                                        oninput:move |e| graph.set(replace_literal(&graph(), &name, &format!("color {}", e.value())))
                                     }
                                 }
                             }
@@ -566,6 +732,60 @@ fn check_workspace(source: PathBuf, output: Option<PathBuf>) -> Result<(), Strin
     let path = source.to_str().ok_or("sample path must be UTF-8")?;
     let mut controller = Controller::new();
     let before = std::fs::read(&source).map_err(|e| e.to_string())?;
+    if let Some((graph, values)) = INITIAL_LOOK.get() {
+        let inputs = Graph::parse(graph)?.inputs()?;
+        let image = controller.frame(path, graph, values)?.0;
+        let saved = export(graph, values);
+        let replay = controller.frame(path, &saved, &BTreeMap::new())?.0;
+        if image.data != replay.data {
+            return Err("saved look changed its appearance".into());
+        }
+        std::fs::write(out.join("opened-look.png"), fd_shade::png(&image))
+            .map_err(|e| e.to_string())?;
+        std::fs::write(out.join("opened-look.style"), saved).map_err(|e| e.to_string())?;
+        // Exercise the same edits as the controls, then replay the saved graph
+        // with fresh uniforms. This catches previews whose edits aren't exported.
+        let mut edited_values = values.clone();
+        if let Some(control) = number_controls(&inputs).iter().find(|c| c.axis.is_none()) {
+            let next = if control.value > (control.min + control.max) * 0.5 {
+                control.min
+            } else {
+                control.max
+            };
+            edited_values.insert(control.name.clone(), next);
+        }
+        let mut edited = graph.clone();
+        if let Some((name, InputValue::Color(hex))) = inputs
+            .iter()
+            .find(|(_, v)| matches!(v, InputValue::Color(h) if h != "#000000"))
+        {
+            let rgb = u32::from_str_radix(&hex[1..], 16).map_err(|e| e.to_string())?;
+            edited = replace_literal(&edited, name, &format!("color #{:06x}", rgb ^ 0xffffff));
+        }
+        if let Some((name, InputValue::Vector(xy))) = inputs
+            .iter()
+            .find(|(_, v)| matches!(v, InputValue::Vector(_)))
+        {
+            edited = edit_vector(&edited, name, 0, xy[0] + 0.25)?;
+        }
+        let preview = controller.frame(path, &edited, &edited_values)?.0;
+        let edited = export(&edited, &edited_values);
+        let replay = Controller::new().frame(path, &edited, &BTreeMap::new())?.0;
+        if preview.data != replay.data {
+            return Err("edited look changed its appearance when saved".into());
+        }
+        std::fs::write(out.join("edited-look.style"), edited).map_err(|e| e.to_string())?;
+        std::fs::write(out.join("edited-look.png"), fd_shade::png(&preview))
+            .map_err(|e| e.to_string())?;
+        if std::fs::read(&source).map_err(|e| e.to_string())? != before {
+            return Err("styling changed samples".into());
+        }
+        println!(
+            "style_initial_look controls {} saved_replay_equal true unchanged_input true",
+            inputs.len()
+        );
+        return Ok(());
+    }
     let mut reader = fd_samples::Reader::open(&source).map_err(|e| e.to_string())?;
     let classes = reader
         .read(fd_samples::ColumnSet::of(&[fd_samples::Column::Class]))
@@ -618,12 +838,6 @@ fn check_workspace(source: PathBuf, output: Option<PathBuf>) -> Result<(), Strin
         );
         images.push(png);
     }
-    if let Some((graph, values)) = INITIAL_LOOK.get() {
-        let image = controller.frame(path, graph, values)?.0;
-        std::fs::write(out.join("opened-look.png"), fd_shade::png(&image))
-            .map_err(|e| e.to_string())?;
-        println!("style_initial_look rendered true");
-    }
     let base = defaults();
     let reference = fd_shade::png(&controller.frame(path, GRAPH, &base)?.0);
     let stats = &controller.renderer.as_ref().unwrap().stats;
@@ -631,13 +845,12 @@ fn check_workspace(source: PathBuf, output: Option<PathBuf>) -> Result<(), Strin
     for control in CONTROLS {
         let mut values = base.clone();
         let current = values[control.name];
+        // Avoid testing a periodic control at equivalent endpoints (phase 0
+        // and 1 are the same look). Use a substantial interior change instead.
+        let fraction = (current - control.min) / (control.max - control.min);
         values.insert(
             control.name.into(),
-            if current > (control.min + control.max) * 0.5 {
-                control.min
-            } else {
-                control.max
-            },
+            control.min + (control.max - control.min) * if fraction < 0.5 { 0.73 } else { 0.27 },
         );
         let image = controller.frame(path, GRAPH, &values)?.0;
         if fd_shade::png(&image) == reference {
@@ -669,4 +882,84 @@ fn check_workspace(source: PathBuf, output: Option<PathBuf>) -> Result<(), Strin
     }
     println!("style_workspace_check presets {} controls {} sample_uploads {} protected_black_pixels {} unchanged_input true output {}",presets().len(),CONTROLS.len(),resources.2,black_pixels.len(),out.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn graph_controls_and_saved_edits_preserve_arbitrary_looks() {
+        // These real graphs used to be rejected by the workbench-only gate.
+        for (source, parameter, color, vector) in [
+            (
+                include_str!("../../../tools/research/looks/probes/fire.style"),
+                "ls",
+                "red",
+                "sun",
+            ),
+            (
+                include_str!("../../../tools/research/looks/probes/metallic.style"),
+                "lo",
+                "silver",
+                "sun",
+            ),
+        ] {
+            let graph = Graph::parse(source).unwrap();
+            let inputs = graph.inputs().unwrap();
+            let controls = number_controls(&inputs);
+            let parameter_names: BTreeSet<_> = inputs
+                .iter()
+                .filter_map(|(name, v)| {
+                    matches!(v, InputValue::Parameter { .. }).then_some(name.clone())
+                })
+                .collect();
+            assert_eq!(
+                controls
+                    .iter()
+                    .filter(|c| c.axis.is_none())
+                    .map(|c| c.name.clone())
+                    .collect::<BTreeSet<_>>(),
+                parameter_names
+            );
+            assert_eq!(controls.iter().filter(|c| c.name == vector).count(), 2);
+            let changed = edit_vector(source, vector, 1, -0.25).unwrap();
+            let changed = replace_literal(&changed, color, "color #123456");
+            let saved = export(&changed, &BTreeMap::from([(parameter.into(), 0.4)]));
+            let reopened = Graph::parse(&saved).unwrap();
+            reopened.compile().unwrap();
+            let edited = reopened
+                .inputs()
+                .unwrap()
+                .into_iter()
+                .collect::<BTreeMap<_, _>>();
+            assert_eq!(edited[color], InputValue::Color("#123456".into()));
+            assert!(matches!(
+                edited[parameter],
+                InputValue::Parameter { value: 0.4, .. }
+            ));
+            assert!(matches!(edited[vector], InputValue::Vector([_, -0.25])));
+            for (name, value) in inputs {
+                if name != parameter && name != color && name != vector {
+                    assert_eq!(edited[&name], value, "unrelated input {name}");
+                }
+            }
+        }
+        // Whitespace and range annotations must survive parameter export.
+        let graph = "version 1\nsurface c\nemission c\nc = color #ffffff\n  signed\t=\tparam -0.5 range -2 2\n";
+        let saved = export(graph, &BTreeMap::from([("signed".into(), -1.)]));
+        let inputs = Graph::parse(&saved).unwrap().inputs().unwrap();
+        assert!(inputs.contains(&(
+            "signed".into(),
+            InputValue::Parameter {
+                value: -1.,
+                range: Some([-2., 2.])
+            }
+        )));
+        let control = number_controls(&inputs)
+            .into_iter()
+            .find(|c| c.name == "signed")
+            .unwrap();
+        assert_eq!([control.min, control.max], [-2., 2.]);
+    }
 }

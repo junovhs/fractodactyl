@@ -90,6 +90,17 @@ output-pixel position, seconds. `phase FREQUENCY` uses raw f64 iteration bits wi
 existing soft-f64 helpers to retain palette phase at depth; local nu is for broad
 relative signals, not a substitute for that precise phase.
 
+The native styling workspace opens any compilable graph with
+`fd-viewer --style --samples INPUT.fds --style-look GRAPH.style`. It generates
+controls for scalar parameters, sRGB colors and vector X/Y components. Optional
+editor bounds use `gain = param 0.6 range 0 2`; bounds must be finite, ordered,
+and contain the default. They do not change compiled shading or constrain CLI
+uniform overrides. Without bounds, scalar controls default to 0..max(2*abs(value),1),
+extended below zero for negative defaults; familiar workbench parameters retain
+their existing labels and ranges. Saving preserves the graph and its annotations.
+Missing sample columns are named in the workspace error; opening a look does not
+generate new fractal samples.
+
 Math: add/sub/mul/div/pow/min/max, sin/cos/abs/exp/log/fract, mix/smoothstep/clamp,
 length/normalize/dot. `boundary DE WIDTH` gives an exponential exterior mask;
 `light NORMAL SLOPE DIRECTION` gives pseudo-relief. Types are scalar, vec2 and color.
