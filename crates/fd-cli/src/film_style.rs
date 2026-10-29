@@ -32,6 +32,7 @@ struct Live {
 pub(crate) struct StyleLook {
     graph: Compiled,
     settings: Vec<(String, f32)>,
+    pub(crate) sampling: std::collections::BTreeMap<String, f32>,
     finishing: Finishing,
     animated: bool,
     device: (String, wgpu::Device, wgpu::Queue),
@@ -46,7 +47,9 @@ impl StyleLook {
     /// The graph named by `--style`, with `--set name=value,...` and `--bloom` applied.
     pub(crate) fn from_args(a: &Args, path: &str) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("--style {path}: {e}"))?;
-        let graph = Graph::parse(&text)?.compile()?;
+        let parsed = Graph::parse(&text)?;
+        let mut sampling = parsed.sampling_parameters(&Default::default())?;
+        let graph = parsed.compile()?;
         let mut settings = Vec::new();
         if let Some(list) = a.str("set") {
             for setting in list.split(',') {
@@ -54,10 +57,19 @@ impl StyleLook {
                     .split_once('=')
                     .ok_or("--set expects name=value pairs")?;
                 let value: f32 = value.parse().map_err(|_| "invalid --set number")?;
-                if !graph.parameters.iter().any(|(n, _)| n == name) {
+                if !value.is_finite() {
+                    return Err("--set values must be finite".into());
+                }
+                let uniform = graph.parameters.iter().any(|(n, _)| n == name);
+                if !uniform && !sampling.contains_key(name) {
                     return Err(format!("--set: the style has no parameter {name}"));
                 }
-                settings.push((name.to_string(), value));
+                if let Some(v) = sampling.get_mut(name) {
+                    *v = value;
+                }
+                if uniform {
+                    settings.push((name.to_string(), value));
+                }
             }
         }
         let finishing = Finishing {
@@ -71,6 +83,7 @@ impl StyleLook {
         Ok(StyleLook {
             graph,
             settings,
+            sampling,
             finishing,
             animated,
             device,

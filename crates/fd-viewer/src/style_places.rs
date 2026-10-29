@@ -85,29 +85,7 @@ pub fn sampling_values(
     graph: &str,
     values: &BTreeMap<String, f32>,
 ) -> Result<BTreeMap<String, f32>, String> {
-    Ok(fd_shade::style::Graph::parse(graph)?
-        .inputs()?
-        .into_iter()
-        .filter_map(|(name, input)| {
-            if ![
-                "stripe_window",
-                "stripe_freq",
-                "trap_point_re",
-                "trap_point_im",
-                "trap_angle",
-                "trap_offset",
-            ]
-            .contains(&name.as_str())
-            {
-                return None;
-            }
-            if let fd_shade::style::InputValue::Parameter { value, .. } = input {
-                Some((name.clone(), values.get(&name).copied().unwrap_or(value)))
-            } else {
-                None
-            }
-        })
-        .collect())
+    fd_shade::style::Graph::parse(graph)?.sampling_parameters(values)
 }
 pub fn render(
     view: &View,

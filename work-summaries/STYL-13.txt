@@ -1,0 +1,30 @@
+STYL-13 — film coverage for orbit-column styles (2026-10-28)
+
+The initial PROB-22 stripe probe already succeeded on CPU routes (64x36, direct
+1.82 s, keyframes 3.54 s). A trap graph failed immediately with missing TrapPoint.
+Film now unions all graph column requirements, carries sampling defaults and
+--set overrides, and accepts explicit trap settings. Shared graph metadata keeps
+workspace/film sampling configuration consistent. Zone kernels decline unsupported
+orbit columns before dispatch; jet-AA requests use full samples for these graphs.
+Trap frames skip unused BLA construction and report their actual plain route.
+
+Added actual film regression coverage for stripe+trap graphs in direct/keyframe/jet
+modes, including a sampling-setting edit that changes decoded pixels. Extended the
+covered-zone regression to ensure required columns survive the CPU fallback.
+CLI unit/style/film suites, viewer/shading suites, full workspace check, strict
+Clippy, formatting and diff checks passed.
+
+scripts/check/STYL-13.py --fd target/release/fd --out target/styl13-check:
+exit 0. Entire frozen path, width 4 to 2.3713737e-29, 320x180, 24 depth samples.
+All 96 lossless frames were present, complete-sized and nonblank:
+- metallic keyframes: 31.211 s; CPU series/BLA/perturbation
+- metallic direct: 15.957 s; CPU series/BLA/perturbation
+- bubbles keyframes: 363.378 s; full CPU perturbation, 48 kernel frames
+- bubbles direct: 188.970 s; full CPU perturbation, 24 kernel frames
+Reports include route/frame accounting. Raw frames, MP4s and structured reports
+are in target/styl13-check; logs /tmp/fractodactyl-styl13-*.log.
+
+The measured path was already entirely CPU, so no GPU-column implementation was
+required by this probe. Optional zone requests fall back when columns are absent.
+The full-orbit precision cost from STYL-11 remains; no trap speed improvement is
+claimed. No Ishoo writes. Next: STYL-16 native controls.

@@ -68,8 +68,37 @@ pub struct Compiled {
 
 /// Evaluations per sample when a graph spreads fast periodic values over their cycle.
 pub const STYLE_TAPS: u32 = 4;
+pub const SAMPLING_PARAMETERS: [&str; 6] = [
+    "stripe_window",
+    "stripe_freq",
+    "trap_point_re",
+    "trap_point_im",
+    "trap_angle",
+    "trap_offset",
+];
 
 impl Graph {
+    /// Sampling metadata is separate from reachable shading uniforms. A saved
+    /// graph can configure an orbit column without adding a dummy shader edge.
+    pub fn sampling_parameters(
+        &self,
+        overrides: &BTreeMap<String, f32>,
+    ) -> Result<BTreeMap<String, f32>, String> {
+        Ok(self
+            .inputs()?
+            .into_iter()
+            .filter_map(|(name, input)| {
+                if !SAMPLING_PARAMETERS.contains(&name.as_str()) {
+                    return None;
+                }
+                if let InputValue::Parameter { value, .. } = input {
+                    Some((name.clone(), overrides.get(&name).copied().unwrap_or(value)))
+                } else {
+                    None
+                }
+            })
+            .collect())
+    }
     /// Return all editable literals, including disconnected nodes. Compilation
     /// still evaluates only reachable nodes.
     pub fn inputs(&self) -> Result<Vec<(String, InputValue)>, String> {

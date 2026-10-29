@@ -677,3 +677,63 @@ fn film_style_graph_renders_and_excludes_look() {
     assert!(rgb.iter().any(|&v| v > 16), "style film is blank");
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn orbit_column_styles_survive_direct_keyframe_and_jet_routes() {
+    let dir = std::env::temp_dir().join(format!("fd-styl13-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let graph = dir.join("orbit.style");
+    fs::write(&graph,"version 1\nsurface rgb\nemission black\npoint = source trap_point\nline = source trap_line\nstripe = source stripe\nred = color #ff0000\ngreen = color #00ff00\nblue = color #0000ff\nblack = color #000000\nr = mul red point\ng = mul green line\nb = mul blue stripe\nrg = add r g\nrgb = add rg b\ntrap_point_re = param 0.5\n").unwrap();
+    for (mode, flags) in [
+        ("direct", vec!["--keyframes", "off"]),
+        ("keyframes", vec![]),
+        ("jet", vec!["--jet-aa", "on"]),
+    ] {
+        let mut images = Vec::new();
+        for (label, value) in [("default", "0.5"), ("changed", "-2")] {
+            let movie = dir.join(format!("{mode}-{label}.mp4"));
+            checked(
+                Command::new(env!("CARGO_BIN_EXE_fd"))
+                    .args([
+                        "film",
+                        "-0.75",
+                        "0.1",
+                        "--from",
+                        "4",
+                        "--to",
+                        "1e-12",
+                        "--seconds",
+                        "1",
+                        "--fps",
+                        "3",
+                        "--size",
+                        "32x18",
+                        "--iter",
+                        "256",
+                        "--threads",
+                        "2",
+                        "--x264",
+                        "ultrafast",
+                        "--style",
+                    ])
+                    .arg(&graph)
+                    .args(["--set", &format!("trap_point_re={value}")])
+                    .args(&flags)
+                    .arg("--mp4")
+                    .arg(&movie)
+                    .output()
+                    .unwrap(),
+                mode,
+            );
+            let rgb = decoded_rgb(&movie);
+            assert_eq!(rgb.len(), 3 * 32 * 18 * 3);
+            assert!(rgb.iter().any(|&x| x > 16));
+            images.push(rgb);
+        }
+        assert_ne!(
+            images[0], images[1],
+            "{mode}: saved sampling settings must reach the kernel"
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

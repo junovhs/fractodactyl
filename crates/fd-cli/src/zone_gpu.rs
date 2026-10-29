@@ -202,6 +202,9 @@ fn inputs(
     zone: &Zone,
     mode: Kernel,
 ) -> Result<(Stage, Header, Vec<f64>), String> {
+    if p.columns.has(Column::Stripe) || p.columns.needs_trap() {
+        return Err("orbit columns require CPU perturbation (stripe/trap)".into());
+    }
     let deep = match zone.gpu_f64_input(view, p) {
         Ok((h, v)) => return Ok((Stage::Deep, h, v)),
         Err(e) => e,

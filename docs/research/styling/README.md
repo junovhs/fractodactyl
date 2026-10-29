@@ -124,6 +124,13 @@ Orbit traps are available as `source trap_point`, `source trap_line`,
 Random-place generation requests these columns automatically. Optional graph
 defaults named `trap_point_re`, `trap_point_im`, `trap_angle`, `trap_offset`,
 `stripe_window`, and `stripe_freq` configure newly generated samples.
+`fd film --style GRAPH.style` requests every required orbit column and uses CPU
+samples when a zone or jet reconstruction cannot supply them. The same sampling
+defaults travel with the saved graph; `--set name=value` overrides a declared
+sampling parameter. Explicit `--stripe-window`, `--stripe-freq`, `--trap-point`,
+`--trap-angle` and `--trap-offset` flags take precedence. Trap films currently use
+full perturbation with uncertainty retries, so their route report and cost differ
+from a BLA/series film of the same camera path.
 
 `fd style render GRAPH INPUT.fds -o OUTPUT.png --runs 3` uses the existing adapter
 selection and normal lookup table. `--set name=value,...` updates scalar uniforms;

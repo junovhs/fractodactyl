@@ -257,6 +257,9 @@ pub(crate) fn run(argv: &[String]) -> Result<(), String> {
         "jet-aa",
         "stripe-window",
         "stripe-freq",
+        "trap-point",
+        "trap-angle",
+        "trap-offset",
     ];
     known.extend(APPEARANCE_FLAGS);
     known.extend(LOOK_FLAGS);
@@ -485,9 +488,32 @@ pub(crate) fn run(argv: &[String]) -> Result<(), String> {
     let style_failed = || style.as_ref().and_then(|s| s.error());
     // STYL-09: a style graph reading `source stripe` gets the stripe column.
     let mut p = p;
-    if look.columns().has(fd_samples::Column::Stripe) {
-        p.columns = p.columns.with(fd_samples::Column::Stripe);
+    p.columns = fd_samples::ColumnSet(p.columns.0 | look.columns().0);
+    if p.columns.has(fd_samples::Column::Stripe) {
         p.stripe = crate::render::stripe(&a)?;
+    }
+    p.trap = crate::render::trap(&a)?;
+    if let Some(style) = &style {
+        let value =
+            |name: &str, default: f64| style.sampling.get(name).map_or(default, |v| f64::from(*v));
+        if a.str("stripe-window").is_none() {
+            p.stripe.window = value("stripe_window", f64::from(p.stripe.window)) as u32;
+        }
+        if a.str("stripe-freq").is_none() {
+            p.stripe.freq = value("stripe_freq", p.stripe.freq);
+        }
+        if a.str("trap-point").is_none() {
+            p.trap.point = [
+                value("trap_point_re", p.trap.point[0]),
+                value("trap_point_im", p.trap.point[1]),
+            ];
+        }
+        if a.str("trap-angle").is_none() {
+            p.trap.angle = value("trap_angle", p.trap.angle);
+        }
+        if a.str("trap-offset").is_none() {
+            p.trap.offset = value("trap_offset", p.trap.offset);
+        }
     }
     base.aa = a.str("aa").is_none_or(|v| v == "on");
     base.unresolved_interior = a.str("unresolved").is_none_or(|v| v == "interior");
@@ -1304,7 +1330,9 @@ pub(crate) fn render_frame_profiled(
     gpu: &mut Option<crate::zone_gpu::Renderer>,
     builds: &mut BuildTimings,
 ) -> Result<(Header, Samples, Used), String> {
-    if let Some(z) = zone {
+    if let Some(z) =
+        zone.filter(|_| !p.columns.has(fd_samples::Column::Stripe) && !p.columns.needs_trap())
+    {
         if zone_covers(view, p, z)? {
             if let Some((h, s)) = crate::zone_gpu::render_zone_frame(gpu, view, p, z) {
                 let used = Used::zone(&h);
@@ -1317,6 +1345,15 @@ pub(crate) fn render_frame_profiled(
     let key = BuildTimings::reference_key(view, p, orbit.1);
     builds.reference(&key, t.elapsed().as_secs_f64());
     let (r, bits) = (&orbit.0, orbit.1);
+    if p.columns.needs_trap() {
+        let (h, s, _) = render_with(view, p, Some(orbit))?;
+        let used = if h.kernel.contains("scaled") {
+            Used::Scaled
+        } else {
+            Used::Plain
+        };
+        return Ok((h, s, used));
+    }
     let table = match bla_dc_bound(view, p) {
         Ok((dc, e)) => {
             let t = Instant::now();
@@ -1373,6 +1410,10 @@ pub(crate) fn render_frame_jet(
 ) -> Result<(Header, Samples, Used, u64, [f64; 3]), String> {
     if p.ss != 2 {
         return Err("jet-AA rebuilds ss 2 frames".into());
+    }
+    if p.columns.has(fd_samples::Column::Stripe) || p.columns.needs_trap() {
+        let (hd, s, used) = render_frame_profiled(view, p, zone, gpu, builds)?;
+        return Ok((hd, s, used, u64::from(p.nx) * u64::from(p.ny), [0.; 3]));
     }
     let (w, h) = ((p.nx / 2) as usize, (p.ny / 2) as usize);
     let first = crate::jetaa::first(w, h);
@@ -1937,5 +1978,20 @@ mod tests {
         }
         // Without a zone the deep frame falls back to fd's own kernel.
         assert_ne!(render_frame(&deep, &p, None).unwrap().2, Used::ZoneGpu);
+        // A mathematically covered zone must decline when it cannot provide
+        // the look's orbit columns. Otherwise shading fails after rendering.
+        for needed in [columns("+stripe").unwrap(), columns("+trap").unwrap()] {
+            let p = Params {
+                nx: 8,
+                ny: 8,
+                ss: 1,
+                max_iter: 128,
+                columns: needed,
+                ..p
+            };
+            let (_, samples, used) = render_frame(&deep, &p, Some(&zone)).unwrap();
+            assert_ne!(used, Used::ZoneGpu);
+            assert!(needed.iter().all(|c| samples.columns().has(c)));
+        }
     }
 }
