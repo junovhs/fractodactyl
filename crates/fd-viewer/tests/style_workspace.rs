@@ -100,3 +100,27 @@ fn arbitrary_looks_edit_save_and_render_identically_in_cli() {
     assert!(String::from_utf8_lossy(&missing.stderr).contains("missing sample columns: Stripe"));
     assert_eq!(std::fs::read(&input).unwrap(), original_samples);
 }
+
+#[test]
+fn random_place_generates_the_open_graphs_columns() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let output = std::env::temp_dir().join(format!("fd-styl15-{}", std::process::id()));
+    let result = run(Command::new(env!("CARGO_BIN_EXE_fd-viewer"))
+        .args(["--style", "--check", "--random-seed", "42", "--style-look"])
+        .arg(root.join("tools/research/looks/probes/metallic.style"))
+        .arg("--style-output")
+        .arg(&output));
+    assert!(String::from_utf8_lossy(&result.stdout).contains("style_random_place seconds"));
+    let mut reader = Reader::open(&output.join("random.fds")).unwrap();
+    assert_eq!(reader.header.ss, 2);
+    assert_eq!(reader.header.pixels(), (320, 180));
+    let samples = reader.read(reader.header.columns).unwrap();
+    assert!(samples.stripe.is_some());
+    assert!(samples.de.is_some());
+    assert!(samples.normal.is_some());
+    assert!(
+        samples.nu.is_none(),
+        "unused columns should not be rendered"
+    );
+    std::fs::remove_dir_all(output).unwrap();
+}

@@ -99,7 +99,15 @@ uniform overrides. Without bounds, scalar controls default to 0..max(2*abs(value
 extended below zero for negative defaults; familiar workbench parameters retain
 their existing labels and ranges. Saving preserves the graph and its annotations.
 Missing sample columns are named in the workspace error; opening a look does not
-generate new fractal samples.
+generate new fractal samples from a file-backed preview.
+
+Use **Random place** to generate a 320x180 ss-2 preview along the bundled film
+path, or supply `--path CAMERAS.txt` (one `re im width` camera per line). Samples
+are generated in the background with the graph's required columns. Changing a
+look reuses generated samples unless additional columns are needed. Coordinates
+and generation time appear below the preview and can be copied. For a reproducible
+headless check: `fd-viewer --style --check --random-seed 42 --style-look GRAPH.style
+--style-output DIR`; the directory includes `random.fds` and saved preview graphs.
 
 Math: add/sub/mul/div/pow/min/max, sin/cos/abs/exp/log/fract, mix/smoothstep/clamp,
 length/normalize/dot. `boundary DE WIDTH` gives an exponential exterior mask;

@@ -17,6 +17,7 @@ const GRAPH: &str = include_str!("../../../looks/styles/workbench.style");
 const PRESETS: &str = include_str!("../../../looks/styles/workbench-presets.json");
 static INITIAL: OnceLock<String> = OnceLock::new();
 static INITIAL_LOOK: OnceLock<(String, BTreeMap<String, f32>)> = OnceLock::new();
+static CAMERAS: OnceLock<Vec<fd_samples::View>> = OnceLock::new();
 
 #[derive(Clone, Deserialize)]
 struct Preset {
@@ -369,6 +370,8 @@ struct Controller {
     graph: String,
     renderer: Option<StyleRenderer>,
     parameters: BTreeSet<String>,
+    generated: Option<crate::style_places::Preview>,
+    generated_key: String,
 }
 impl Controller {
     fn new() -> Self {
@@ -377,6 +380,8 @@ impl Controller {
             graph: String::new(),
             renderer: None,
             parameters: BTreeSet::new(),
+            generated: None,
+            generated_key: String::new(),
         }
     }
     fn frame(
@@ -387,24 +392,49 @@ impl Controller {
     ) -> Result<(fd_shade::Rgb8, String), String> {
         if self.renderer.is_none() || self.source != source || self.graph != graph {
             let compiled = Graph::parse(graph)?.compile()?;
-            let mut reader = fd_samples::Reader::open(std::path::Path::new(source))
-                .map_err(|e| e.to_string())?;
             let required = columns(&compiled);
-            let missing = required
-                .iter()
-                .filter(|&c| !reader.header.columns.has(c))
-                .map(|c| format!("{c:?}"))
-                .collect::<Vec<_>>();
-            if !missing.is_empty() {
-                return Err(format!("This look needs missing sample columns: {}. Open samples rendered with these columns.", missing.join(", ")));
-            }
-            let samples = reader.read(required).map_err(|e| e.to_string())?;
+            let (header, samples) = if let Some(seed) = source.strip_prefix("@random:") {
+                let seed = seed.parse::<u64>().map_err(|e| e.to_string())?;
+                let path = CAMERAS.get_or_init(|| {
+                    crate::style_places::cameras(crate::style_places::PATH)
+                        .expect("bundled cameras")
+                });
+                if self.generated_key != source
+                    || self
+                        .generated
+                        .as_ref()
+                        .is_none_or(|p| required.iter().any(|c| !p.header.columns.has(c)))
+                {
+                    let view = if self.generated_key == source {
+                        self.generated.as_ref().unwrap().header.view.clone()
+                    } else {
+                        crate::style_places::choose(path, seed)
+                    };
+                    self.generated = Some(crate::style_places::render(&view, &compiled)?);
+                    self.generated_key = source.to_string();
+                }
+                let preview = self.generated.as_ref().unwrap();
+                (preview.header.clone(), preview.samples.clone())
+            } else {
+                let mut reader = fd_samples::Reader::open(std::path::Path::new(source))
+                    .map_err(|e| e.to_string())?;
+                let missing = required
+                    .iter()
+                    .filter(|&c| !reader.header.columns.has(c))
+                    .map(|c| format!("{c:?}"))
+                    .collect::<Vec<_>>();
+                if !missing.is_empty() {
+                    return Err(format!("This look needs missing sample columns: {}. Open samples rendered with these columns.", missing.join(", ")));
+                }
+                let samples = reader.read(required).map_err(|e| e.to_string())?;
+                (reader.header, samples)
+            };
             let parameters = compiled
                 .parameters
                 .iter()
                 .map(|(name, _)| name.clone())
                 .collect();
-            let renderer = StyleRenderer::new(compiled, &reader.header, &samples)?;
+            let renderer = StyleRenderer::new(compiled, &header, &samples)?;
             self.renderer = Some(renderer);
             self.parameters = parameters;
             self.source = source.into();
@@ -419,7 +449,7 @@ impl Controller {
         renderer.set_reconstruction(1.0, [0.5, 0.5])?;
         let image = renderer.frame(0., true)?;
         let s = &renderer.stats;
-        let text = format!(
+        let mut text = format!(
             "{} × {} · {:.1} ms shading · {} passes · {:.1} MiB buffers · {} sample upload",
             image.w,
             image.h,
@@ -428,6 +458,15 @@ impl Controller {
             s.working_bytes as f64 / 1048576.,
             s.sample_uploads
         );
+        if source.starts_with("@random:") {
+            if let Some(preview) = &self.generated {
+                let v = &preview.header.view;
+                text.push_str(&format!(
+                    "\nSamples {:.2} s\nre {}\nim {}\nwidth {}",
+                    preview.seconds, v.center_re, v.center_im, v.width
+                ));
+            }
+        }
         Ok((image, text))
     }
 }
@@ -469,11 +508,43 @@ pub(crate) fn run(
     look: Option<PathBuf>,
     check: bool,
     output: Option<PathBuf>,
+    path: Option<PathBuf>,
+    random_seed: Option<u64>,
 ) -> Result<(), String> {
+    let path = path
+        .map(std::fs::read_to_string)
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_else(|| crate::style_places::PATH.into());
+    let _ = CAMERAS.set(crate::style_places::cameras(&path)?);
     if let Some(path) = look {
         let _ = INITIAL_LOOK.set(load_look(&path)?);
     }
     if check {
+        let source = if let Some(seed) = random_seed {
+            let graph = INITIAL_LOOK.get().map_or(GRAPH, |(g, _)| g.as_str());
+            let compiled = Graph::parse(graph)?.compile()?;
+            let view = crate::style_places::choose(CAMERAS.get().unwrap(), seed);
+            let preview = crate::style_places::render(&view, &compiled)?;
+            let out = output
+                .clone()
+                .unwrap_or_else(|| std::env::temp_dir().join("fd-style-check"));
+            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            let file = out.join("random.fds");
+            fd_samples::write(
+                std::fs::File::create(&file).map_err(|e| e.to_string())?,
+                &preview.header,
+                &preview.samples,
+            )
+            .map_err(|e| e.to_string())?;
+            println!(
+                "style_random_place seconds {:.3} re {} im {} width {}",
+                preview.seconds, view.center_re, view.center_im, view.width
+            );
+            Some(file)
+        } else {
+            source
+        };
         return check_workspace(
             source.ok_or("--style --check needs --samples INPUT.fds")?,
             output,
@@ -483,8 +554,9 @@ pub(crate) fn run(
         return Err("--style-output requires --check".into());
     }
     let _ = INITIAL.set(
-        source
-            .map(|p| p.to_string_lossy().into_owned())
+        random_seed
+            .map(|seed| format!("@random:{seed}"))
+            .or_else(|| source.map(|p| p.to_string_lossy().into_owned()))
             .unwrap_or_default(),
     );
     let window = dioxus::desktop::WindowBuilder::new()
@@ -621,6 +693,10 @@ fn Workspace() -> Element {
             header {
                 div { class:"brand", span { "FRACTODACTYL" } h1 { "Styling" } }
                 div { class:"actions",
+                    button { disabled: busy, onclick:move |_| {
+                        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0,|d| d.as_nanos() as u64);
+                        source.set(format!("@random:{seed}")); compare.set(false);
+                    }, "Random place" }
                     button { onclick: move |_| async move {
                         if let Some(file) = rfd::AsyncFileDialog::new().add_filter("Fractal samples", &["fds"]).pick_file().await {
                             source.set(file.path().to_string_lossy().into_owned()); pinned.set(String::new()); compare.set(false);
@@ -887,6 +963,40 @@ fn check_workspace(source: PathBuf, output: Option<PathBuf>) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_place_reuses_samples_until_a_look_needs_more_columns() {
+        let fire = include_str!("../../../tools/research/looks/probes/fire.style");
+        let metal = include_str!("../../../tools/research/looks/probes/metallic.style");
+        let mut controller = Controller::new();
+        controller
+            .frame("@random:42", fire, &BTreeMap::new())
+            .unwrap();
+        let place = controller.generated.as_ref().unwrap().header.view.clone();
+        assert!(controller
+            .generated
+            .as_ref()
+            .unwrap()
+            .samples
+            .stripe
+            .is_none());
+        controller
+            .frame("@random:42", metal, &BTreeMap::new())
+            .unwrap();
+        let preview = controller.generated.as_ref().unwrap();
+        assert_eq!(preview.header.view, place);
+        assert!(preview.samples.stripe.is_some());
+        let seconds = preview.seconds;
+        controller
+            .frame(
+                "@random:42",
+                &metal.replace("#d8dde4", "#ff6600"),
+                &BTreeMap::new(),
+            )
+            .unwrap();
+        assert_eq!(controller.generated.as_ref().unwrap().seconds, seconds);
+        assert_eq!(controller.generated.as_ref().unwrap().header.view, place);
+    }
 
     #[test]
     fn graph_controls_and_saved_edits_preserve_arbitrary_looks() {

@@ -18,10 +18,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+mod style_places;
 mod style_workspace;
 
 const USAGE: &str =
-    "usage: fd-viewer [--check] [--fd PATH]\n       fd-viewer --style [--samples INPUT.fds] [--style-look LOOK.style] [--check --style-output DIR]\n\nFD_ADAPTER=N selects a GPU from `fd adapters`.\n\nManual: https://fractodactyl.dev/docs/";
+    "usage: fd-viewer [--check] [--fd PATH]\n       fd-viewer --style [--samples INPUT.fds] [--style-look LOOK.style] [--path CAMERAS.txt] [--random-seed N] [--check --style-output DIR]\n\nFD_ADAPTER=N selects a GPU from `fd adapters`.\n\nManual: https://fractodactyl.dev/docs/";
 
 /// The V2 page the window shows.
 static URL: OnceLock<String> = OnceLock::new();
@@ -41,6 +42,8 @@ fn run() -> Result<(), String> {
     let mut samples = None;
     let mut style_output = None;
     let mut style_look = None;
+    let mut style_path = None;
+    let mut random_seed = None;
     let mut fd = std::env::var_os("FD_BIN").map(PathBuf::from);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -52,6 +55,15 @@ fn run() -> Result<(), String> {
             }
             "--check" => check = true,
             "--style" => style = true,
+            "--path" => style_path = Some(PathBuf::from(args.next().ok_or("--path needs a file")?)),
+            "--random-seed" => {
+                random_seed = Some(
+                    args.next()
+                        .ok_or("--random-seed needs an integer")?
+                        .parse::<u64>()
+                        .map_err(|_| "invalid random seed")?,
+                )
+            }
             "--samples" => {
                 samples = Some(PathBuf::from(args.next().ok_or("--samples needs a path")?))
             }
@@ -70,9 +82,21 @@ fn run() -> Result<(), String> {
         }
     }
     if style {
-        return style_workspace::run(samples, style_look, check, style_output);
+        return style_workspace::run(
+            samples,
+            style_look,
+            check,
+            style_output,
+            style_path,
+            random_seed,
+        );
     }
-    if samples.is_some() || style_output.is_some() || style_look.is_some() {
+    if samples.is_some()
+        || style_output.is_some()
+        || style_look.is_some()
+        || style_path.is_some()
+        || random_seed.is_some()
+    {
         return Err("--samples, --style-look and --style-output require --style".into());
     }
     let fd = match fd {

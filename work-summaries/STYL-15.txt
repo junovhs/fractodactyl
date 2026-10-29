@@ -1,0 +1,21 @@
+STYL-15 — random-place styling previews (2026-10-28)
+
+Added Random place to the workspace, with generation on its existing background
+worker. Uses the shared CPU reference/BLA/guarded-series renderer at 320x180 ss2,
+requesting only the graph's columns. Samples remain in memory; changing a graph
+reuses them until more columns are required, then regenerates the same camera.
+The last valid image stays visible while updating. Coordinates and timing can
+be copied. --path selects a camera file; --random-seed enables reproducible checks.
+Deep centres and their random sub-frame offsets use fd-fixed high precision.
+
+Validation: cargo check -p fd-viewer --all-targets; cargo test -p fd-viewer
+(7 tests passed); strict Clippy, cargo fmt --check and git diff --check passed.
+New tests cover deterministic deep-camera offsets, actual column generation,
+and sample reuse/re-generation at the same place when a new look needs Stripe.
+Release CLI: target/release/fd-viewer --style --check --random-seed 42
+--style-look tools/research/looks/probes/metallic.style
+--style-output target/styl15-check: exit 0, samples 2.382 seconds (<5 s), saved
+preview replay identical. Logs /tmp/fractodactyl-styl15-*.log.
+
+No Ishoo writes. STYL-11 trap columns are next; generated previews will inherit
+them through the shared graph column requirements and renderer.
