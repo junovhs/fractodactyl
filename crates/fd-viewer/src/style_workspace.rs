@@ -1,4 +1,5 @@
 //! Native Dioxus controls over the ONE persistent WGSL styling implementation.
+use crate::style_widgets::{ColorField, DirectionField, NumberField};
 use base64::Engine;
 use dioxus::prelude::*;
 use fd_shade::style::{
@@ -96,13 +97,25 @@ fn replace_literal(graph: &str, name: &str, literal: &str) -> String {
 struct NumberControl {
     name: String,
     label: String,
-    group: &'static str,
+    group: String,
     min: f32,
     max: f32,
     step: f32,
     /// None means a uniform parameter; vectors edit the graph literal.
     axis: Option<usize>,
     value: f32,
+}
+
+fn input_group(name: &str, fallback: &str) -> String {
+    name.split_once('_')
+        .filter(|(prefix, _)| !prefix.is_empty())
+        .map_or_else(
+            || fallback.into(),
+            |(prefix, _)| {
+                let mut chars = prefix.chars();
+                chars.next().unwrap().to_uppercase().collect::<String>() + chars.as_str()
+            },
+        )
 }
 
 fn number_controls(inputs: &[(String, InputValue)]) -> Vec<NumberControl> {
@@ -120,7 +133,8 @@ fn number_controls(inputs: &[(String, InputValue)]) -> Vec<NumberControl> {
                 controls.push(NumberControl {
                     name: name.clone(),
                     label: known.map_or_else(|| name.replace('_', " "), |c| c.label.into()),
-                    group: known.map_or("Parameters", |c| c.group),
+                    group: known
+                        .map_or_else(|| input_group(name, "Parameters"), |c| c.group.into()),
                     min,
                     max,
                     step: if range.is_none() {
@@ -137,7 +151,7 @@ fn number_controls(inputs: &[(String, InputValue)]) -> Vec<NumberControl> {
                     controls.push(NumberControl {
                         name: name.clone(),
                         label: format!("{} · {}", name.replace('_', " "), ["X", "Y"][axis]),
-                        group: "Vectors",
+                        group: input_group(name, "Vectors"),
                         min: -1.,
                         max: 1.,
                         step: 0.01,
@@ -602,6 +616,14 @@ fn Workspace() -> Element {
             .map(|(g, _)| g.clone())
             .unwrap_or_else(|| GRAPH.to_string())
     });
+    let mut baseline = use_signal(|| graph.peek().clone());
+    let reset_inputs = use_memo(move || {
+        Graph::parse(&baseline())
+            .and_then(|g| g.inputs())
+            .unwrap_or_default()
+            .into_iter()
+            .collect::<BTreeMap<_, _>>()
+    });
     let mut selected = use_signal(|| {
         if INITIAL_LOOK.get().is_some() {
             usize::MAX
@@ -625,6 +647,38 @@ fn Workspace() -> Element {
             }
         })
         .collect::<Vec<_>>();
+    let vectors = inputs()
+        .into_iter()
+        .filter_map(|(name, input)| {
+            if let InputValue::Vector(v) = input {
+                Some((name, v))
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>();
+    let mut groups = vec![
+        "Shape",
+        "Light & material",
+        "Color & emission",
+        "Mist",
+        "Finish",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect::<Vec<_>>();
+    let mut extra = BTreeSet::new();
+    for c in controls.iter().filter(|c| c.axis.is_none()) {
+        extra.insert(c.group.clone());
+    }
+    for (name, _) in &colors {
+        extra.insert(input_group(name, "Colors"));
+    }
+    for (name, _) in &vectors {
+        extra.insert(input_group(name, "Vectors"));
+    }
+    extra.retain(|g| !groups.contains(g));
+    groups.extend(extra);
     let mut image = use_signal(String::new);
     let mut pinned = use_signal(String::new);
     let mut compare = use_signal(|| false);
@@ -729,7 +783,7 @@ fn Workspace() -> Element {
                     button { onclick: move |_| async move {
                         if let Some(file) = rfd::AsyncFileDialog::new().add_filter("Style graph", &["style"]).pick_file().await {
                             let loaded = load_look(file.path());
-                            match loaded { Ok((text,imported))=>{ graph.set(text);values.set(imported);selected.set(usize::MAX);note.set(format!("Opened {}",file.path().display())); }, Err(e)=>error.set(e) }
+                            match loaded { Ok((text,imported))=>{ baseline.set(text.clone());graph.set(text);values.set(imported);selected.set(usize::MAX);note.set(format!("Opened {}",file.path().display())); }, Err(e)=>error.set(e) }
                         }
                     }, "Open look…" }
                     button { disabled:image().is_empty() || busy, onclick: move |_| async move {
@@ -763,50 +817,37 @@ fn Workspace() -> Element {
                         label { r#for:"preset", "STARTING POINT" }
                         select { id:"preset", value:"{selected}", onchange: move |e| {
                             if let Ok(index) = e.value().parse::<usize>() {
-                                if let Some(p) = presets().get(index) { selected.set(index);graph.set(GRAPH.into());values.set(settings(p));note.set(String::new()); }
+                                if let Some(p) = presets().get(index) { selected.set(index);baseline.set(GRAPH.into());graph.set(GRAPH.into());values.set(settings(p));note.set(String::new()); }
                             }
                         },
                             if selected() == usize::MAX { option { value:"{usize::MAX}", disabled:true, "Opened look" } }
                             for (index,preset) in choices.iter().enumerate() { option { value:"{index}", "{preset.name}" } }
                         }
                         p { "{description}" }
-                        button { class:"reset", disabled:selected()==usize::MAX, onclick: move |_| {graph.set(GRAPH.into());values.set(settings(&presets()[selected()]));}, "Reset this preset" }
+                        button { class:"reset", disabled:selected()==usize::MAX, onclick: move |_| {baseline.set(GRAPH.into());graph.set(GRAPH.into());values.set(settings(&presets()[selected()]));}, "Reset this preset" }
                     }
-                    for group in ["Shape","Light & material","Color & emission","Mist","Finish","Parameters","Vectors"] {
-                      if controls.iter().any(|c| c.group == group) {
-                        details { open:true,
-                            summary { "{group}" }
-                            if group=="Mist" { p { class:"hint", "Mist spreads the cool backlight along curves. Raise Cool backlight to give it a source." } }
-                            for control in controls.iter().filter(|c|c.group==group).cloned() {
-                                div { class:"control",
-                                    label { r#for:format!("{}-{:?}",control.name,control.axis), "{control.label}" }
-                                    output { "{control.axis.map_or_else(|| values().get(&control.name).copied().unwrap_or(control.value), |_| control.value):.3}" }
-                                    input { id:format!("{}-{:?}",control.name,control.axis), r#type:if control.axis.is_some() {"number"} else {"range"},
-                                        min:if control.axis.is_none() {Some(control.min.to_string())} else {None},
-                                        max:if control.axis.is_none() {Some(control.max.to_string())} else {None},
-                                        step:"{control.step}",value:"{control.axis.map_or_else(|| values().get(&control.name).copied().unwrap_or(control.value), |_| control.value)}",
-                                        oninput:move |e| { if let Ok(value)=e.value().parse::<f32>() { if value.is_finite() {
-                                            if let Some(axis) = control.axis {
-                                                match edit_vector(&graph(), &control.name, axis, value) { Ok(text)=>graph.set(text), Err(e)=>error.set(e) }
-                                            } else { values.write().insert(control.name.clone(),value.clamp(control.min,control.max)); }
-                                        } } }
-                                    }
+                    for group in groups {
+                      if controls.iter().any(|c|c.axis.is_none() && c.group==group) || colors.iter().any(|(n,_)|input_group(n,"Colors")==group) || vectors.iter().any(|(n,_)|input_group(n,"Vectors")==group) {
+                        details {open:true,
+                            summary {"{group}"}
+                            for control in controls.iter().filter(|c|c.axis.is_none() && c.group==group).cloned() {
+                                NumberField {key:"param-{control.name}",id:format!("param-{}",control.name),label:control.label.clone(),value:values().get(&control.name).copied().unwrap_or(control.value),reset:control.value,min:control.min,max:control.max,step:control.step,
+                                    onchange:move|v|{values.write().insert(control.name.clone(),v);}
+                                }
+                            }
+                            for (name,hex) in colors.iter().filter(|(n,_)|input_group(n,"Colors")==group).cloned() {
+                                ColorField {key:"color-{name}",id:format!("color-{name}"),label:name.replace('_'," "),color:hex,
+                                    onchange:move|hex|graph.set(replace_literal(&graph(),&name,&format!("color {hex}")))
+                                }
+                            }
+                            for (name,xy) in vectors.iter().filter(|(n,_)|input_group(n,"Vectors")==group).cloned() {
+                                DirectionField {key:"vector-{name}",id:format!("vector-{name}"),label:name.replace('_'," "),value:xy,
+                                    reset:match reset_inputs().get(&name){Some(InputValue::Vector(v))=>*v,_=>xy},
+                                    onchange:move|v:[f32;2]|graph.set(replace_literal(&graph(),&name,&format!("vector {} {}",v[0],v[1])))
                                 }
                             }
                         }
                       }
-                    }
-                    if !colors.is_empty() {
-                        details { open:true, summary { "Colors" }
-                            for (name, hex) in colors {
-                                div { class:"control",
-                                    label { r#for:format!("color-{name}"), "{name}" }
-                                    input { id:format!("color-{name}"), r#type:"color", value:hex,
-                                        oninput:move |e| graph.set(replace_literal(&graph(), &name, &format!("color {}", e.value())))
-                                    }
-                                }
-                            }
-                        }
                     }
                     p { class:"hint", "Saved looks are ordinary .style graphs and also render with fd style render." }
                 }

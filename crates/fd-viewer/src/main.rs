@@ -19,6 +19,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 mod style_places;
+mod style_widgets;
 mod style_workspace;
 
 const USAGE: &str =

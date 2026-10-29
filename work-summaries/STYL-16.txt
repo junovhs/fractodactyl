@@ -1,0 +1,21 @@
+STYL-16 — native look controls (2026-10-28)
+
+Replaced plain sliders/color inputs with Dioxus scrub fields, HSV color popovers,
+and direction dials with editable length. Scrub labels support horizontal drag,
+Shift (0.1x), Ctrl (10x), double-click reset, keyboard stepping and Home reset.
+Fields show a thin range fill. Color controls include SV square, hue strip, hex
+entry, recent colors, keyboard SV edits and Escape close. Direction vectors retain
+their loaded reset defaults while editing. Custom parameters group by node prefix.
+Drag overlays keep motion in the app without JavaScript or new dependencies.
+
+Value transforms are pure functions. Three new tests cover scrub mapping/clamps
+and modifiers, 1000 sRGB -> HSV -> sRGB/hex round-trips within one level (plus
+achromatic/primary cases), and 1000 direction round-trips within 1e-6, including
+the circular angle boundary. Existing saved-look/CLI equality tests still pass.
+Validation: cargo test -p fd-viewer (10 passed); cargo check -p fd-viewer
+--all-targets; strict Clippy; formatting and diff checks. Logs:
+/tmp/fractodactyl-styl16-{check,tests,clippy}.log.
+
+REVIEW NEEDED: native interaction feel/appearance needs the owner's look, as the
+issue requires. These tests validate value behavior, not a human's comfort using
+the controls. No Ishoo writes. Next: STYL-17 gradient node and stop editor.

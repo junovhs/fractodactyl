@@ -109,6 +109,14 @@ and generation time appear below the preview and can be copied. For a reproducib
 headless check: `fd-viewer --style --check --random-seed 42 --style-look GRAPH.style
 --style-output DIR`; the directory includes `random.fds` and saved preview graphs.
 
+Workspace numbers are editable fields: drag their labels to scrub, hold Shift for
+10x finer movement or Ctrl for 10x coarser movement, and double-click a label to
+reset its graph default. Arrow keys on a focused label step the value; Home resets.
+Color swatches open an HSV square, hue strip, hex entry and recent colors; Escape
+closes the picker. Direction vectors use a dial plus length field (arrow keys turn
+the dial, Home restores the loaded direction). Custom node prefixes form control
+groups; the bundled workbench retains its familiar labels.
+
 Math: add/sub/mul/div/pow/min/max, sin/cos/abs/exp/log/fract, mix/smoothstep/clamp,
 length/normalize/dot. `boundary DE WIDTH` gives an exponential exterior mask;
 `light NORMAL SLOPE DIRECTION` gives pseudo-relief. Types are scalar, vec2 and color.
