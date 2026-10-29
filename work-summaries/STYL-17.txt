@@ -19,7 +19,7 @@ gradients and wrap dependencies; feather-ember appearance parity against its
 previous two-stage palette (<=1 level); and editor add/move/delete/save with
 linear-light midpoint sampling (#bcbcbc, not #808080).
 
-Final checks: release fd-cli/fd-viewer build; CLI binary/style/film tests and
+Issue checks: release fd-cli/fd-viewer build; CLI binary/style/film tests and
 kernel/samples/shading/viewer tests (147 passed, 11 pre-existing ignores); strict
 workspace all-target Clippy; cargo fmt --check and git diff --check. All exit 0.
 Real surface check: fd-viewer --style --check opens feather-ember with the stripe

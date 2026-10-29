@@ -461,7 +461,10 @@ impl Controller {
                 .iter()
                 .map(|(name, _)| name.clone())
                 .collect();
-            let renderer = StyleRenderer::new(compiled, &header, &samples)?;
+            let renderer = match &self.renderer {
+                Some(renderer) => renderer.rebuild(compiled, &header, &samples)?,
+                None => StyleRenderer::new(compiled, &header, &samples)?,
+            };
             self.renderer = Some(renderer);
             self.parameters = parameters;
             self.source = source.into();

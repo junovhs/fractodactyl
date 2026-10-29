@@ -182,6 +182,59 @@ pub fn DirectionField(
 mod tests {
     use super::*;
     #[test]
+    fn typed_fields_deliver_validated_edits_through_dioxus_events() {
+        use dioxus::core::Mutation;
+        use std::{any::Any, cell::RefCell, rc::Rc};
+        #[derive(Props, Clone, PartialEq)]
+        struct HarnessProps {
+            output: Rc<RefCell<Vec<String>>>,
+        }
+        fn harness(props: HarnessProps) -> Element {
+            let numbers = props.output.clone();
+            let colors = props.output;
+            rsx! {
+                NumberField{id:"number",label:"Gain",value:1.,reset:1.,min:0.,max:2.,step:0.01,onchange:move|v:f32|numbers.borrow_mut().push(v.to_string())}
+                ColorField{id:"color",label:"Tint",color:"#ff0000",start_open:true,onchange:move|v:String|colors.borrow_mut().push(v)}
+            }
+        }
+        dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+        let output = Rc::new(RefCell::new(Vec::new()));
+        let mut dom = VirtualDom::new_with_props(
+            harness,
+            HarnessProps {
+                output: output.clone(),
+            },
+        );
+        let edits = dom.rebuild_to_vec();
+        let inputs = edits
+            .edits
+            .iter()
+            .filter_map(|m| {
+                if let Mutation::NewEventListener { name, id } = m {
+                    (name == "input").then_some(*id)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        let send = |id, text: &str| {
+            let data = dioxus::html::SerializedFormData::new(text.into(), Vec::new());
+            let data = Rc::new(dioxus::html::PlatformEventData::new(Box::new(data))) as Rc<dyn Any>;
+            dom.runtime()
+                .handle_event("input", Event::new(data, true), id);
+        };
+        send(inputs[0], "2.75");
+        assert_eq!(output.borrow().last().unwrap(), "2");
+        let count = output.borrow().len();
+        send(inputs[0], "NaN");
+        assert_eq!(output.borrow().len(), count);
+        send(*inputs.last().unwrap(), "#12abef");
+        assert_eq!(output.borrow().last().unwrap(), "#12abef");
+        let count = output.borrow().len();
+        send(*inputs.last().unwrap(), "#invalid");
+        assert_eq!(output.borrow().len(), count);
+    }
+    #[test]
     fn scrub_respects_ranges_and_precision_modifiers() {
         assert_eq!(scrub(10., 20., 0., 100., false, false), 20.);
         assert_eq!(scrub(10., 20., 0., 100., true, false), 11.);

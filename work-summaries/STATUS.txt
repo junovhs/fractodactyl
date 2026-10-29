@@ -1,0 +1,27 @@
+Styling sequence — 2026-10-28
+
+Local branch: codex/styl-14-workspace-controls; no pushes or Ishoo writes.
+STYL-14: arbitrary graph import, generated controls and saved-look replay.
+STYL-15: background random-place previews, precise cameras and sample reuse.
+STYL-11: full-orbit trap columns, sources and precision retries implemented;
+         oracle correctness passes, but the <=15% overhead target is NOT MET.
+STYL-13: film column/configuration routing; all 96 full-path test frames valid.
+STYL-16: scrub fields, HSV picker and direction dial; owner feel review needed.
+STYL-17: gradient node, native stop editor and preserved feather-ember preset.
+
+Per-issue details and commands are in the adjacent STYL-*.txt summaries.
+Final validation: 148 passing tests across the affected suites, 11 pre-existing
+ignores; strict workspace/all-target Clippy, formatting/diff checks, and release
+fd + fd-viewer build. Extra event-level test mounts real Dioxus controls and
+dispatches typed edits, verifying numeric clamping and rejection of invalid
+numeric/hex input. Logs /tmp/fractodactyl-final-*.log and per-issue logs.
+
+Trap cost measured 9.8890 s versus 4.0419 s plain (2.4466x) on the specified
+640x360 ss2 workload. The 1.0929x version failed the larger oracle and was removed.
+The retained version passes 1024 independent mpmath points (max relative error
+3.2669e-6). No claim that the trap performance acceptance criterion is satisfied.
+
+Try the built controls with:
+target/release/fd-viewer --style --style-look tools/research/looks/probes/feather-ember.style --random-seed 42
+
+The pre-existing AGENTS.md edit remains intact and uncommitted.

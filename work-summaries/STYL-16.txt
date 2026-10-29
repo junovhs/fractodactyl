@@ -19,3 +19,9 @@ Validation: cargo test -p fd-viewer (10 passed); cargo check -p fd-viewer
 REVIEW NEEDED: native interaction feel/appearance needs the owner's look, as the
 issue requires. These tests validate value behavior, not a human's comfort using
 the controls. No Ishoo writes. Next: STYL-17 gradient node and stop editor.
+
+Final integration pass: an additional test mounts the actual Dioxus number/color
+components and dispatches typed input events, proving callback delivery, clamping,
+and invalid numeric/hex rejection. Live literal/gradient edits now rebuild on the
+existing GPU device instead of reopening the adapter during a drag. Saved-preview
+and CLI equality tests continue to pass. See STATUS.txt for aggregate validation.

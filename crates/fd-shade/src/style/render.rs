@@ -121,6 +121,18 @@ fn group(
 }
 
 impl StyleRenderer {
+    /// Compile a changed look on the existing adapter. Literal color/vector/stop
+    /// edits change the graph but should not reopen the device during a drag.
+    pub fn rebuild(&self, graph: Compiled, h: &Header, s: &Samples) -> Result<Self, String> {
+        Self::with_device(
+            graph,
+            h,
+            s,
+            self.stats.adapter.clone(),
+            self.device.clone(),
+            self.queue.clone(),
+        )
+    }
     /// Open the existing adapter-selection route; callers already owning a GPU device
     /// can use `with_device` to avoid another device and queue.
     pub fn new(graph: Compiled, h: &Header, s: &Samples) -> Result<Self, String> {
