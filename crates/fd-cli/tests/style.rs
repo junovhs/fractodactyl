@@ -4,6 +4,151 @@ use std::process::Command;
 static GPU_FIXTURES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
+fn gradient_pixels_match_independent_linear_light_clamp_and_wrap_reference() {
+    let _gpu_fixture = GPU_FIXTURES.lock().unwrap();
+    use fd_samples::{Column, ColumnSet, Header, Samples, View, MINOR};
+    use fd_shade::style::{render::StyleRenderer, Graph};
+    let n = 128;
+    let columns = ColumnSet::of(&[Column::Class, Column::Nu, Column::De]);
+    let mut samples = Samples::alloc(n, columns);
+    samples.nu = Some((0..n).map(|i| 2. * i as f64 / (n - 1) as f64).collect());
+    samples.de = Some(vec![1e12; n]); // Slow footprint: compare the lookup itself.
+    let header = Header {
+        minor: MINOR,
+        columns,
+        nx: n as u32,
+        ny: 1,
+        ss: 1,
+        max_iter: 100,
+        escape_radius: 1e10,
+        view: View {
+            center_re: "0".into(),
+            center_im: "0".into(),
+            width: "4".into(),
+            rotation: 0.,
+        },
+        kernel: "known gradient ramp".into(),
+    };
+    let decode = |rgb: [u8; 3]| {
+        rgb.map(|v| {
+            let x = f64::from(v) / 255.;
+            if x <= 0.04045 {
+                x / 12.92
+            } else {
+                ((x + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    };
+    let colors = [[0x20, 0x04, 0x10], [0x30, 0xd0, 0x50], [0xe0, 0x90, 0xff]].map(decode);
+    let stops = [0.1, 0.45, 0.9];
+    for mode in ["clamp", "wrap"] {
+        let source=format!("version 1\nsurface palette\nemission black\nn = source nu\noffset = scalar 0.5\nx = sub n offset\na = color #200410\nb = color #e090ff\nblack = color #000000\npalette = gradient x {mode} 0.1 a 0.45 #30d050 0.9 b\n");
+        let compiled = Graph::parse(&source).unwrap().compile().unwrap();
+        if mode == "wrap" {
+            assert!(compiled.sources.contains("de"));
+            assert_eq!(compiled.taps, fd_shade::style::STYLE_TAPS);
+        }
+        let mut renderer = StyleRenderer::new(compiled, &header, &samples).unwrap();
+        let image = renderer.frame(0., true).unwrap();
+        for i in 0..n {
+            let raw = 2. * i as f64 / (n - 1) as f64 - 0.5;
+            let x = if mode == "wrap" {
+                raw.rem_euclid(1.)
+            } else {
+                raw
+            };
+            let expected = if x <= stops[0] {
+                colors[0]
+            } else if x >= stops[2] {
+                colors[2]
+            } else {
+                let j = if x <= stops[1] { 0 } else { 1 };
+                let t = (x - stops[j]) / (stops[j + 1] - stops[j]);
+                std::array::from_fn(|c| colors[j][c] * (1. - t) + colors[j + 1][c] * t)
+            };
+            for (channel, radiance) in expected.into_iter().enumerate() {
+                let mapped = radiance / (1. + radiance);
+                let srgb = if mapped <= 0.0031308 {
+                    12.92 * mapped
+                } else {
+                    1.055 * mapped.powf(1. / 2.4) - 0.055
+                };
+                let expected = (srgb * 255.).round() as u8;
+                let got = image.data[i * 3 + channel];
+                assert!(
+                    got.abs_diff(expected) <= 1,
+                    "{mode} pixel {i} channel {channel}: {got} vs {expected}"
+                );
+            }
+        }
+    }
+    for bad in [
+        "x clamp 0 #000000",
+        "x mirror 0 #000000 1 #ffffff",
+        "x clamp 0.5 #000000 0.5 #ffffff",
+        "x clamp NaN #000000 1 #ffffff",
+        "x clamp 0 #000000 1e-45 #ffffff",
+        "x clamp 0 x 1 #ffffff",
+    ] {
+        let source=format!("version 1\nsurface g\nemission black\nx = scalar 0\nblack = color #000000\ng = gradient {bad}\n");
+        assert!(
+            Graph::parse(&source).and_then(|g| g.compile()).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn feather_ember_gradient_preserves_the_existing_two_stage_palette() {
+    let _gpu_fixture = GPU_FIXTURES.lock().unwrap();
+    use fd_samples::{Column, ColumnSet, Header, Samples, View, MINOR};
+    use fd_shade::style::{render::StyleRenderer, Graph};
+    let source = include_str!("../../../tools/research/looks/probes/feather-ember.style");
+    let previous = source.replace(
+        "col = gradient palette clamp 0 c0 0.5 c1 1 c2",
+        "a = mix c0 c1 s1\ncol = mix a c2 s2",
+    );
+    let columns = ColumnSet::of(&[Column::Class, Column::De, Column::Normal, Column::Stripe]);
+    let mut samples = Samples::alloc(256, columns);
+    samples.stripe = Some((0..256).map(|i| i as f32 / 255.).collect());
+    samples.de = Some((0..256).map(|i| 0.1 + i as f32 / 50.).collect());
+    samples.normal = Some((0..256).map(|i| (i * 253) as u16).collect());
+    let header = Header {
+        minor: MINOR,
+        columns,
+        nx: 256,
+        ny: 1,
+        ss: 1,
+        max_iter: 100,
+        escape_radius: 1e10,
+        view: View {
+            center_re: "0".into(),
+            center_im: "0".into(),
+            width: "4".into(),
+            rotation: 0.,
+        },
+        kernel: "palette parity".into(),
+    };
+    let render = |text: &str| {
+        StyleRenderer::new(
+            Graph::parse(text).unwrap().compile().unwrap(),
+            &header,
+            &samples,
+        )
+        .unwrap()
+        .frame(0., true)
+        .unwrap()
+        .data
+    };
+    let actual = render(source);
+    let reference = render(&previous);
+    assert!(actual
+        .iter()
+        .zip(reference)
+        .all(|(&a, b)| a.abs_diff(b) <= 1));
+}
+
+#[test]
 fn curved_stream_has_direction_bounded_support_and_zero_radius_identity() {
     let _gpu_fixture = GPU_FIXTURES.lock().unwrap();
     use fd_samples::{Column, ColumnSet, Header, Samples, View, MINOR};

@@ -1,4 +1,5 @@
 //! Native Dioxus controls over the ONE persistent WGSL styling implementation.
+use crate::style_gradients::GradientField;
 use crate::style_widgets::{ColorField, DirectionField, NumberField};
 use base64::Engine;
 use dioxus::prelude::*;
@@ -160,7 +161,7 @@ fn number_controls(inputs: &[(String, InputValue)]) -> Vec<NumberControl> {
                     });
                 }
             }
-            InputValue::Color(_) => {}
+            InputValue::Color(_) | InputValue::Gradient(_) => {}
         }
     }
     controls
@@ -602,6 +603,7 @@ pub(crate) fn run(
 
 #[component]
 fn Workspace() -> Element {
+    use_context_provider(|| crate::style_widgets::ColorHistory(Signal::new(Vec::new())));
     let worker = use_hook(Worker::new);
     let mut source = use_signal(|| INITIAL.get().cloned().unwrap_or_default());
     let mut values = use_signal(|| {
@@ -657,6 +659,16 @@ fn Workspace() -> Element {
             }
         })
         .collect::<Vec<_>>();
+    let gradients = inputs()
+        .into_iter()
+        .filter_map(|(name, input)| {
+            if let InputValue::Gradient(g) = input {
+                Some((name, g))
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>();
     let mut groups = vec![
         "Shape",
         "Light & material",
@@ -676,6 +688,9 @@ fn Workspace() -> Element {
     }
     for (name, _) in &vectors {
         extra.insert(input_group(name, "Vectors"));
+    }
+    for (name, _) in &gradients {
+        extra.insert(input_group(name, "Gradients"));
     }
     extra.retain(|g| !groups.contains(g));
     groups.extend(extra);
@@ -827,7 +842,7 @@ fn Workspace() -> Element {
                         button { class:"reset", disabled:selected()==usize::MAX, onclick: move |_| {baseline.set(GRAPH.into());graph.set(GRAPH.into());values.set(settings(&presets()[selected()]));}, "Reset this preset" }
                     }
                     for group in groups {
-                      if controls.iter().any(|c|c.axis.is_none() && c.group==group) || colors.iter().any(|(n,_)|input_group(n,"Colors")==group) || vectors.iter().any(|(n,_)|input_group(n,"Vectors")==group) {
+                      if controls.iter().any(|c|c.axis.is_none() && c.group==group) || colors.iter().any(|(n,_)|input_group(n,"Colors")==group) || vectors.iter().any(|(n,_)|input_group(n,"Vectors")==group) || gradients.iter().any(|(n,_)|input_group(n,"Gradients")==group) {
                         details {open:true,
                             summary {"{group}"}
                             for control in controls.iter().filter(|c|c.axis.is_none() && c.group==group).cloned() {
@@ -838,6 +853,14 @@ fn Workspace() -> Element {
                             for (name,hex) in colors.iter().filter(|(n,_)|input_group(n,"Colors")==group).cloned() {
                                 ColorField {key:"color-{name}",id:format!("color-{name}"),label:name.replace('_'," "),color:hex,
                                     onchange:move|hex|graph.set(replace_literal(&graph(),&name,&format!("color {hex}")))
+                                }
+                            }
+                            for (name,gradient) in gradients.iter().filter(|(n,_)|input_group(n,"Gradients")==group).cloned() {
+                                GradientField {key:"gradient-{name}",id:format!("gradient-{name}"),label:name.replace('_'," "),
+                                    colors:gradient.stops.iter().map(|s|if s.color.starts_with('#'){s.color.clone()}else{colors.iter().find(|(n,_)|n==&s.color).map_or_else(||"#000000".into(),|(_,hex)|hex.clone())}).collect::<Vec<_>>(),
+                                    gradient,
+                                    onchange:move|g:fd_shade::style::gradient::Gradient|graph.set(replace_literal(&graph(),&name,&g.definition())),
+                                    onerror:move|e:String|error.set(e)
                                 }
                             }
                             for (name,xy) in vectors.iter().filter(|(n,_)|input_group(n,"Vectors")==group).cloned() {

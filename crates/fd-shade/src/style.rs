@@ -2,6 +2,7 @@
 //! Values are linear-light colors, scalars, or vectors; only reachable work is emitted.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub mod finishing;
+pub mod gradient;
 mod image_gpu;
 pub mod images;
 pub mod render;
@@ -44,6 +45,7 @@ pub enum InputValue {
     Parameter { value: f32, range: Option<[f32; 2]> },
     Color(String),
     Vector([f32; 2]),
+    Gradient(gradient::Gradient),
 }
 
 /// Reusable generated pointwise body. Neighborhood passes are explicit extensions,
@@ -146,6 +148,7 @@ impl Graph {
                         [x, y] => number(x).and_then(|x| Ok(InputValue::Vector([x, number(y)?]))),
                         _ => Err(bad()),
                     },
+                    "gradient" => gradient::Gradient::parse(self, a).map(InputValue::Gradient),
                     _ => return None,
                 };
                 Some(value.map(|value| (name.clone(), value)))
@@ -313,6 +316,7 @@ impl Compiler<'_> {
                 .ok_or_else(bad)
         };
         let (ty, expr, rate): (ValueType, String, String) = match node.op.as_str() {
+            "gradient" => self.gradient(a)?,
             "scalar" if a.len() == 1 => (Scalar, format!("{:?}", number(&a[0])?), "0.0".into()),
             "vector" if a.len() == 2 => (
                 Vector,

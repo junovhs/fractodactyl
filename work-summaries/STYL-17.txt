@@ -1,0 +1,32 @@
+STYL-17 — linear-light gradient node and stop editor (2026-10-28)
+
+Implemented gradient X wrap|clamp P1 C1 ... for 2–16 strictly ordered stops in
+0..1, with #hex or named color constants. Compiles to the shared WGSL pointwise
+body; wrap uses the existing periodic sample-spread/rate machinery and declares
+its DE dependency. Gradient metadata is shared with the native editor. No new
+dependency or alternate preview shader.
+
+The workspace displays linear-light sampled gradient bars, supports click-to-add,
+stop dragging, off-bar removal, position fields, and the HSV picker on a clicked
+stop. Stop editing also works with keyboard arrows/Enter/Space/Delete. Saves
+rewrite the gradient node. Color history is shared across the workspace, including
+gradient stop pickers. Added feather-ember.style from the existing stripe-show
+look; its two smooth remaps remain, and one gradient replaces the color mix chain.
+
+Three new tests cover: every GPU pixel of known clamp/wrap ramps against an
+independent CPU interpolation + tone-map reference (<=1 RGB level), malformed
+gradients and wrap dependencies; feather-ember appearance parity against its
+previous two-stage palette (<=1 level); and editor add/move/delete/save with
+linear-light midpoint sampling (#bcbcbc, not #808080).
+
+Final checks: release fd-cli/fd-viewer build; CLI binary/style/film tests and
+kernel/samples/shading/viewer tests (147 passed, 11 pre-existing ignores); strict
+workspace all-target Clippy; cargo fmt --check and git diff --check. All exit 0.
+Real surface check: fd-viewer --style --check opens feather-ember with the stripe
+sample file, saves edited graphs, and replays them identically. fd style render
+of the edited saved graph (--zoom 1 --unresolved interior) produces a byte-identical
+PNG. Artifacts target/styl17-workspace; logs /tmp/fractodactyl-styl17-*.log.
+
+No Ishoo writes. Native feel/appearance remains for the owner's STYL-16 review.
+STYL-11's 15% cost target remains unmet despite its corrected oracle result;
+see STYL-11.txt for measured costs and the rejected inaccurate shortcut.

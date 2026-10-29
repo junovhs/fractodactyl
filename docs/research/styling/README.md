@@ -123,6 +123,22 @@ length/normalize/dot. `boundary DE WIDTH` gives an exponential exterior mask;
 The generated body is a single pointwise kernel body, not a standalone WGSL module.
 Later spatial/image operators require explicit resource/pass lowering.
 
+## Gradients
+
+`palette = gradient X clamp 0 #190408 0.5 warm 1 #ffe4a0` maps scalar `X`
+through 2–16 stops. Colors can be `#rrggbb` literals or named `color` constants.
+Positions are finite, strictly increasing values in 0..1. Interpolation happens
+in linear light. `clamp` extends the end colors; `wrap` repeats with period one
+and uses the style engine's periodic footprint filtering.
+
+Each gradient has a bar in the workspace. Click between stops to add a sampled
+color, drag to move, drag away to delete, or click a stop to open its HSV picker.
+The position field is editable; arrow keys move a focused stop, Enter/Space opens
+its color picker, and Delete removes it. At least two stops remain. Changes save
+into the same `.style` graph. The bundled probe
+`tools/research/looks/probes/feather-ember.style` preserves the previous red/gold
+feather palette and its smooth stripe remapping with one gradient node.
+
 ## GPU renderer (STYL-02)
 
 Orbit traps are available as `source trap_point`, `source trap_line`,

@@ -1,6 +1,9 @@
 //! Native Dioxus look controls. Value transforms are independent of UI events.
 use dioxus::prelude::*;
 
+#[derive(Clone, Copy)]
+pub struct ColorHistory(pub Signal<Vec<String>>);
+
 pub fn scrub(start: f32, delta: f64, min: f32, max: f32, shift: bool, ctrl: bool) -> f32 {
     let factor = if shift { 0.1 } else { 1. } * if ctrl { 10. } else { 1. };
     (f64::from(start) + delta * (f64::from(max) - f64::from(min)) / 200. * factor)
@@ -96,13 +99,15 @@ pub fn ColorField(
     label: String,
     color: String,
     onchange: EventHandler<String>,
+    #[props(default = false)] start_open: bool,
 ) -> Element {
-    let mut open = use_signal(|| false);
+    let mut open = use_signal(|| start_open);
     let mut drag = use_signal(|| None::<[f64; 2]>);
     let mut latent_hue = use_signal(|| 0f32);
     let mut editing = use_signal(|| false);
     let mut draft = use_signal(String::new);
-    let mut recent = use_signal(Vec::<String>::new);
+    let local_recent = use_signal(Vec::<String>::new);
+    let mut recent = try_use_context::<ColorHistory>().map_or(local_recent, |history| history.0);
     let mut hsv = rgb_hsv(parse_hex(&color).unwrap_or([0; 3]));
     if hsv[1] == 0. {
         hsv[0] = latent_hue();

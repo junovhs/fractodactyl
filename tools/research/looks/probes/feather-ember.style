@@ -1,0 +1,31 @@
+# Red/gold feather palette; retains the original smooth stripe remapping.
+version 1
+surface lit
+emission glow
+black = color #000000
+c0 = color #1a0308
+c1 = color #b8321a
+c2 = color #ffd890
+edgec = color #ffb060
+zero = scalar 0
+lo = scalar 0.4
+mid = scalar 0.58
+hi = scalar 0.76
+stripe = source stripe
+normal = source normal
+de = source de
+s1 = smoothstep lo mid stripe
+s2 = smoothstep mid hi stripe
+sum = add s1 s2
+half = scalar 0.5
+palette = mul sum half
+col = gradient palette clamp 0 c0 0.5 c1 1 c2
+slope = param 1.2
+sun = vector -0.6 0.8
+relief = light normal slope sun
+lit = mul col relief
+w = param 1.2
+near = boundary de w
+gg = param 0.6
+g0 = mul edgec near
+glow = mul g0 gg
