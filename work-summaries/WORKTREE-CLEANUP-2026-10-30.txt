@@ -1,0 +1,51 @@
+Worktree consolidation and latest styling assessment — 2026-10-30
+
+Fetched every remote branch and pruned stale remote tracking refs. Remote main
+25283bd8 updates coordination instructions/hooks; merged it into the styling
+branch, then restored and committed the owner’s existing read-only Ishoo edit.
+Also merged docs/2026-10-23-tim-new-results (cc2e0c58). Removed the obsolete
+remote.origin.fetch mapping for refs/ishoo/store, which made ordinary fetch fail;
+normal git fetch --all --prune now succeeds. No Ishoo records were changed.
+
+Latest feature work: seven commits 67b57b17..1ce4faff cover arbitrary graphs,
+random previews, traps, film routing, native controls, gradients and event/GPU
+reuse verification. Consolidated onto local main after validation.
+
+34 extra worktrees: 32 existing verification/recovery/GPU trees and two missing
+registrations. Their HEADs are retained under refs/archive/worktree-cleanup-2026-10-30.
+Before removal, preserved source, dirty patches, untracked files, local config,
+and commit history in /home/juno/fractodactyl-archives/2026-10-30/.
+manifest.json maps paths to archive refs and files; worktree-history.bundle was
+verified. Per-tree source tarballs exclude rebuildable target release/debug/tmp,
+node_modules, .venv, .astro and __pycache__ caches. Restore a tree by checking out
+its archived HEAD and extracting its matching files tarball over that checkout.
+The tarball already contains the dirty file contents; do not also apply its patch.
+
+Old recovery snapshots and PERF-03/PERF-04 WIP are historical research, not new
+feature work. They are preserved, not replayed over newer implementations.
+PERF-04 contains an obsolete Params initializer and a camera explicitly removed
+by later DEC-37 work. PERF-03’s census was subsequently updated on main. Remote
+PERF/FIX experiments likewise remain available without reverting current code.
+
+Fresh checks on the consolidated tree:
+- 148 tests passed, 0 failed, 11 ignored: fd-kernel/fd-samples/fd-shade/fd-viewer,
+  plus fd-cli binary, style and film suites (all --locked, 4 build workers).
+- cargo clippy --workspace --all-targets --locked -j 4 -- -D warnings: passed.
+- cargo build --release -p fd-cli -p fd-viewer --locked -j 4: passed.
+- cargo fmt --all --check and git diff --check: passed.
+- Release workspace --style --check: 6 presets, 21 controls, one sample upload;
+  saved appearance replay, resource reuse and unchanged inputs all passed.
+- Fresh STYL-11 check: 128 independent high-precision points, zero errors >2%,
+  maximum relative distance error 5.3081e-8, phase error 2.9769e-8.
+  Warm plain 4.0856 s; trap 10.1472 s; ratio 2.4836x (148.36% overhead).
+  This confirms the earlier ~2.45x result; <=15% overhead remains NOT MET.
+
+Assessment: the reported implementation and automated validation are supported.
+No additional blocker found in the reviewed changes or checks. Full-orbit trap
+correctness uses every iterate, declines BLA/series acceleration and retries
+ambiguous minima through fixed-point iteration; performance remains unfinished.
+The native interaction feel/appearance still needs the owner’s acceptance.
+This run used a fresh 128-point oracle, not a repeat of the earlier 1024-point
+run or the 96-frame full-path film run. Focused film regressions passed here.
+Logs: /tmp/fractodactyl-cleanup-{tests,clippy,release,workspace,trap}.log.
+Artifacts: target/cleanup-style-check and target/cleanup-trap-check/report.json.
