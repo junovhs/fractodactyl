@@ -1,0 +1,12 @@
+# Cobalt, amber and porcelain: luminous color comes before material lighting.
+version 1
+surface finished
+emission black
+black = color #000000
+frequency = param 0.006 range 0.0001 0.05
+phase_shift = param 0.2 range 0 1
+brightness = param 4 range 0.2 12
+cycles = phase frequency
+coordinate = add cycles phase_shift
+palette = gradient coordinate wrap 0 #00052f 0.15 #00197b 0.30 #0037bc 0.38 #66c5f7 0.43 #ffffff 0.47 #fff9ca 0.52 #ff8800 0.66 #dd5000 0.75 #8a2105 0.82 #2d0e07 0.92 #00052f 1 #00052f
+finished = mul palette brightness

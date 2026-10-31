@@ -1,0 +1,31 @@
+Reference-led visual pass — 2026-10-30
+
+Owner rejected the dark material presets despite functional controls. Their
+references emphasize saturated broad color regions, cream/white transitions and
+clear fine structure. Authored Cobalt & gold and Cobalt & ivory as real v1 style
+graphs over the existing Nu/DE bank; no new renderer, shader operator or control.
+Direct cyclic smooth-iteration palettes avoid suppressing color through the old
+dark material lighting. Brightness compensates for the existing HDR tone curve.
+Reviewed multiple frequency/phase studies as actual renders, then rendered and
+inspected two 1920x1080 outputs. This is a first visual proposal; owner aesthetic
+acceptance remains outstanding. Do not claim reference-gallery matching.
+
+Both looks are in the existing preset selector; Cobalt & gold is the new default.
+Preset entries can select their bundled graph; legacy six material presets remain.
+Defaults, reset, replay checks and saving use each preset’s actual graph/defaults.
+No new panel or controls added. New looks expose three scalar parameters and the
+existing gradient editor, rather than requiring rescue through material lighting.
+
+Artifacts: out/reference-led/{cobalt-gold-1920.png,cobalt-ivory-1920.png,
+spiral-bank.fds}. The bank contains a 3840x2160 ss2 Nu/DE/normal grid, providing
+1920x1080 output. Built once at the existing PROB-22 frozen camera centre, width
+1e-12; 35.460 s, then reused for every style render. The latest designer was opened
+on that bank using the new default look; no random sample recomputation required.
+
+Validation: affected viewer tests passed (13 tests). Strict all-target viewer
+Clippy, formatting and diff checks passed. Release build passed. Real workspace
+check rendered/replayed/saved all 8 presets and exercised 21 legacy controls with
+resource reuse; saved graph replay and unchanged inputs passed. Inspected native
+window after launching the new default against the saved bank.
+Logs: /tmp/fractodactyl-reference-looks-{tests,build,clippy,replay}.log.
+No Ishoo writes or pushes. User’s prior window was not closed by this work.

@@ -1,4 +1,6 @@
 [
+  {"name":"Cobalt & gold","description":"Rich blue, warm amber and ivory. Broad color regions with bright intricate edges.","graph":"cobalt-gold","settings":{}},
+  {"name":"Cobalt & ivory","description":"Deep cobalt fields with fine porcelain spirals and restrained golden accents.","graph":"cobalt-ivory","settings":{}},
   {"name":"Luminous tide","description":"Cool light wraps dark folds; fine gold accents and curved mist.","settings":{}},
   {"name":"Etched bronze","description":"Tight carved detail, warm directional sheen, almost no atmosphere.","settings":{"fold_frequency":0.36,"fold_depth":5,"detail_frequency":1.4,"detail_strength":0.8,"cool_gain":0.06,"warm_gain":0.9,"surface_gain":0.9,"metal":0.9,"gloss":12,"mist_gain":0.03,"mist_radius":2,"cavity":0.85}},
   {"name":"Violet vapor","description":"Soft violet backlight and long curved diffusion over restrained relief.","settings":{"fold_frequency":0.07,"fold_depth":1.4,"detail_strength":0.05,"cool_hue":0.85,"warm_hue":0.75,"cool_gain":1.4,"warm_gain":0.15,"metal":0.08,"mist_gain":1.8,"mist_radius":24,"atmosphere_width":70,"surface_gain":0.3,"light_height":0.2}},

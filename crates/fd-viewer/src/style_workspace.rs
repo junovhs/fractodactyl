@@ -26,6 +26,16 @@ struct Preset {
     name: String,
     description: String,
     settings: BTreeMap<String, f32>,
+    #[serde(default)]
+    graph: Option<String>,
+}
+fn preset_graph(p: &Preset) -> &'static str {
+    match p.graph.as_deref() {
+        Some("cobalt-gold") => include_str!("../../../looks/styles/cobalt-gold.style"),
+        Some("cobalt-ivory") => include_str!("../../../looks/styles/cobalt-ivory.style"),
+        None => GRAPH,
+        Some(name) => panic!("unknown bundled look {name}"),
+    }
 }
 fn presets() -> Vec<Preset> {
     serde_json::from_str(PRESETS).expect("embedded styling presets")
@@ -56,7 +66,13 @@ fn load_look(path: &std::path::Path) -> Result<(String, BTreeMap<String, f32>), 
     Ok((text, imported))
 }
 fn settings(p: &Preset) -> BTreeMap<String, f32> {
-    let mut v = defaults();
+    let mut v: BTreeMap<_, _> = Graph::parse(preset_graph(p))
+        .expect("bundled look")
+        .compile()
+        .expect("bundled look")
+        .parameters
+        .into_iter()
+        .collect();
     v.extend(p.settings.clone());
     v
 }
@@ -638,13 +654,13 @@ fn Workspace() -> Element {
         INITIAL_LOOK
             .get()
             .map(|(_, v)| v.clone())
-            .unwrap_or_else(defaults)
+            .unwrap_or_else(|| settings(&presets()[0]))
     });
     let mut graph = use_signal(|| {
         INITIAL_LOOK
             .get()
             .map(|(g, _)| g.clone())
-            .unwrap_or_else(|| GRAPH.to_string())
+            .unwrap_or_else(|| preset_graph(&presets()[0]).to_string())
     });
     let mut baseline = use_signal(|| graph.peek().clone());
     let reset_inputs = use_memo(move || {
@@ -855,7 +871,13 @@ fn Workspace() -> Element {
                                         }
                                     }
                                 }
-                            },option{value:"320","Fast"}option{value:"640","Sharp"}option{value:"960","High detail"}}
+                            },
+                                if source().starts_with("@random:") {
+                                    option{value:"320","Fast"}option{value:"640","Sharp"}option{value:"960","High detail"}
+                                } else {
+                                    option{value:"320","Saved resolution"}
+                                }
+                            }
                         }
                     }
                     div { class:"image-area",
@@ -876,14 +898,14 @@ fn Workspace() -> Element {
                         label { r#for:"preset", "STARTING POINT" }
                         select { id:"preset", value:"{selected}", onchange: move |e| {
                             if let Ok(index) = e.value().parse::<usize>() {
-                                if let Some(p) = presets().get(index) { selected.set(index);baseline.set(GRAPH.into());graph.set(GRAPH.into());values.set(settings(p));note.set(String::new()); }
+                                if let Some(p) = presets().get(index) { selected.set(index);baseline.set(preset_graph(p).into());graph.set(preset_graph(p).into());values.set(settings(p));note.set(String::new()); }
                             }
                         },
                             if selected() == usize::MAX { option { value:"{usize::MAX}", disabled:true, "Opened look" } }
                             for (index,preset) in choices.iter().enumerate() { option { value:"{index}", "{preset.name}" } }
                         }
                         p { "{description}" }
-                        button { class:"reset", disabled:selected()==usize::MAX, onclick: move |_| {baseline.set(GRAPH.into());graph.set(GRAPH.into());values.set(settings(&presets()[selected()]));}, "Reset this preset" }
+                        button { class:"reset", disabled:selected()==usize::MAX, onclick: move |_| {let p=presets()[selected()].clone();baseline.set(preset_graph(&p).into());graph.set(preset_graph(&p).into());values.set(settings(&p));}, "Reset this preset" }
                     }
                     for group in groups {
                       if controls.iter().any(|c|c.axis.is_none() && c.group==group) || colors.iter().any(|(n,_)|input_group(n,"Colors")==group) || vectors.iter().any(|(n,_)|input_group(n,"Vectors")==group) || gradients.iter().any(|(n,_)|input_group(n,"Gradients")==group) {
@@ -1006,7 +1028,8 @@ fn check_workspace(source: PathBuf, output: Option<PathBuf>) -> Result<(), Strin
     let mut images = Vec::new();
     for (index, p) in presets().iter().enumerate() {
         let values = settings(p);
-        let (image, stats) = controller.frame(path, GRAPH, &values)?;
+        let preset_graph = preset_graph(p);
+        let (image, stats) = controller.frame(path, preset_graph, &values)?;
         if black_pixels
             .iter()
             .any(|&i| image.data[i * 3..i * 3 + 3] != [0, 0, 0])
@@ -1017,12 +1040,12 @@ fn check_workspace(source: PathBuf, output: Option<PathBuf>) -> Result<(), Strin
         if images.contains(&png) {
             return Err(format!("preset {} duplicates a previous image", p.name));
         }
-        let replay = controller.frame(path, GRAPH, &values)?.0;
+        let replay = controller.frame(path, preset_graph, &values)?.0;
         if png != fd_shade::png(&replay) {
             return Err("preset replay changed pixels".into());
         }
         std::fs::write(out.join(format!("preset-{index}.png")), &png).map_err(|e| e.to_string())?;
-        let saved = export(GRAPH, &values);
+        let saved = export(preset_graph, &values);
         let compiled = Graph::parse(&saved)?.compile()?;
         if compiled.parameters.into_iter().collect::<BTreeMap<_, _>>() != values {
             return Err("saved look changed parameters".into());
