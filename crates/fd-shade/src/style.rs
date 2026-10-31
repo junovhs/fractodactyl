@@ -62,6 +62,8 @@ pub struct Compiled {
     pub reachable_nodes: usize,
     pub unique_operations: usize,
     pub parameters: Vec<(String, f32)>,
+    /// Editor literals occupy knobs from the end, leaving named parameters first.
+    pub literals: Vec<[f32; 4]>,
     pub sources: BTreeSet<String>,
     /// STYL-08: phase-spread evaluations per sample (1, or STYLE_TAPS when some periodic
     /// value can change faster than a sample).
@@ -225,6 +227,7 @@ impl Graph {
             visiting: BTreeSet::new(),
             expressions: HashMap::new(),
             rates: HashMap::new(),
+            editing: false,
             result: Compiled {
                 images: None,
                 body: String::new(),
@@ -236,16 +239,29 @@ impl Graph {
                 reachable_nodes: 0,
                 unique_operations: 0,
                 parameters: Vec::new(),
+                literals: Vec::new(),
                 sources: BTreeSet::new(),
                 taps: 1,
             },
         }
     }
     pub fn compile(&self) -> Result<Compiled, String> {
+        self.compile_mode(false)
+    }
+    /// Keep editable literals in uniforms so dragging does not compile shaders.
+    /// Large graphs and image graphs retain the ordinary compilation route.
+    pub fn compile_for_editing(&self) -> Result<Compiled, String> {
+        match self.compile_mode(true) {
+            Err(e) if e == "editor uniform capacity exceeded" => self.compile(),
+            result => result,
+        }
+    }
+    fn compile_mode(&self, editing: bool) -> Result<Compiled, String> {
         if let Some(output) = &self.output {
             return images::compile(self, output);
         }
         let mut c = self.compiler();
+        c.editing = editing;
         let (surface, st) = c.visit(&self.surface)?;
         let (emission, et) = c.visit(&self.emission)?;
         if st != ValueType::Color || et != ValueType::Color {
@@ -270,6 +286,7 @@ impl Compiled {
 }
 
 struct Compiler<'a> {
+    editing: bool,
     graph: &'a Graph,
     values: HashMap<String, (String, ValueType)>,
     visiting: BTreeSet<String>,
@@ -290,6 +307,14 @@ fn magnitude(x: &str, t: ValueType) -> String {
 }
 
 impl Compiler<'_> {
+    fn literal(&mut self, value: [f32; 4]) -> Result<String, String> {
+        if self.result.parameters.len() + self.result.literals.len() >= 64 {
+            return Err("editor uniform capacity exceeded".into());
+        }
+        let index = 63 - self.result.literals.len();
+        self.result.literals.push(value);
+        Ok(format!("p.knobs[{index}]"))
+    }
     fn rate(&self, var: &str) -> String {
         self.rates.get(var).cloned().unwrap_or_else(|| "0.0".into())
     }
@@ -317,6 +342,14 @@ impl Compiler<'_> {
         };
         let (ty, expr, rate): (ValueType, String, String) = match node.op.as_str() {
             "gradient" => self.gradient(a)?,
+            "vector" if self.editing && a.len() == 2 => (
+                Vector,
+                format!(
+                    "{}.xy",
+                    self.literal([number(&a[0])?, number(&a[1])?, 0., 0.])?
+                ),
+                "0.0".into(),
+            ),
             "scalar" if a.len() == 1 => (Scalar, format!("{:?}", number(&a[0])?), "0.0".into()),
             "vector" if a.len() == 2 => (
                 Vector,
@@ -332,13 +365,20 @@ impl Compiler<'_> {
                 let v = super::studio::linear(rgb);
                 (
                     Color,
-                    format!("vec3<f32>({:?}, {:?}, {:?})", v[0], v[1], v[2]),
+                    if self.editing {
+                        format!("{}.xyz", self.literal([v[0], v[1], v[2], 0.])?)
+                    } else {
+                        format!("vec3<f32>({:?}, {:?}, {:?})", v[0], v[1], v[2])
+                    },
                     "0.0".into(),
                 )
             }
             "param" if a.len() == 1 || a.len() == 4 => {
                 let value = number(&a[0])?;
                 let index = self.result.parameters.len();
+                if self.editing && index + self.result.literals.len() >= 64 {
+                    return Err("editor uniform capacity exceeded".into());
+                }
                 if index >= 64 {
                     return Err("at most 64 style parameters".into());
                 }
@@ -667,6 +707,33 @@ fn style_flow(i: u32, style_j: f32, direction: vec2<f32>, distance: f32, current
 #[cfg(test)]
 mod input_tests {
     use super::*;
+
+    #[test]
+    fn editor_literals_leave_room_for_all_named_parameters() {
+        let mut source =
+            String::from("version 1\nsurface lit\nemission black\nblack = color #000000\n");
+        for i in 0..64 {
+            source += &format!("p{i} = param 0.5\n");
+            if i > 0 {
+                let previous = if i == 1 {
+                    "p0".into()
+                } else {
+                    format!("s{}", i - 1)
+                };
+                source += &format!("s{i} = add {previous} p{i}\n");
+            }
+        }
+        source += "lit = mul black s63\n";
+        let compiled = Graph::parse(&source)
+            .unwrap()
+            .compile_for_editing()
+            .unwrap();
+        assert_eq!(compiled.parameters.len(), 64);
+        assert!(
+            compiled.literals.is_empty(),
+            "large graphs must fall back without overlapping uniform slots"
+        );
+    }
 
     #[test]
     fn parameter_ranges_are_editor_metadata_and_validate_at_parse_time() {

@@ -1,0 +1,41 @@
+Preset designer usability repair — 2026-10-30
+
+Owner reported lag, a disappearing window and a tiny preview surrounded by dark
+space. The screenshot confirmed the image was only shown at its intrinsic
+320x180 size. CSS now fits it to the stage, opens the window maximized, increases
+control text/field sizes, lightens panels and collapses detailed camera/status
+information. Numeric fields show precision appropriate to their step, instead
+of long f32 decimal expansions.
+
+Upscaling a draft alone is blurry. Added explicit Fast (320x180), Sharp (640x360)
+and High detail (960x540) sample-generation choices, preserving the exact camera.
+The owner selected High detail and reported improved sharpness. Do not confuse
+CSS display size with mathematical sample resolution. Sampling is expensive
+when changing location/detail/orbit settings; routine style edits reuse samples.
+
+Color, direction and existing gradient-stop edits previously rebuilt shader
+pipelines, buffers and sample uploads. The editor now compiles these values into
+uniform slots, including dynamic gradient positions/colors/rates, and updates
+compatible graphs in place. Named scalar parameters retain their existing slots;
+capacity exhaustion and image graphs fall back to ordinary compilation. Saved
+files and CLI/film shaders retain their existing literal compilation route.
+Graph structure changes (such as adding/removing a stop), source or sampling
+changes still rebuild as needed.
+
+Validation: 41 affected shading/viewer tests passed, 0 failed, 1 existing ignored.
+The new GPU regression executes 20 simultaneous palette/direction/stop edits,
+asserts one renderer/allocation set/sample upload, and compares final pixels
+byte-for-byte with the saved graph’s ordinary renderer. Measured about 90 ms
+total on this machine, including the final replay check. Added capacity fallback
+coverage and extended camera/sample reuse coverage to sharper previews.
+Strict affected-crate all-target Clippy, formatting and diff checks passed.
+Release fd-viewer rebuilt; actual desktop screenshot inspected and enlarged
+preview confirmed. Latest binary reopened for the owner; their current view was
+left alone after they selected High detail.
+
+The original disappearing window left no crash message/core/kernel record.
+A monitored repeat exited with status 0; no crash cause has been established.
+Do not claim the unexplained exit is fixed. The resource rebuild problem and
+layout/resolution issues are independently verified and addressed.
+Logs: /tmp/fractodactyl-designer-{fix-tests,drag-test,clippy,release}.log.
+No Ishoo records changed. No push.

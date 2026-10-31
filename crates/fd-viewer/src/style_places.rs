@@ -92,12 +92,23 @@ pub fn render(
     graph: &Compiled,
     settings: BTreeMap<String, f32>,
 ) -> Result<Preview, String> {
+    render_size(view, graph, settings, SIZE)
+}
+pub fn render_size(
+    view: &View,
+    graph: &Compiled,
+    settings: BTreeMap<String, f32>,
+    size: [u32; 2],
+) -> Result<Preview, String> {
+    if ![SIZE, [640, 360], [960, 540]].contains(&size) {
+        return Err("Unsupported preview size".into());
+    }
     let started = Instant::now();
     let parameter =
         |name: &str, default: f64| settings.get(name).map_or(default, |v| f64::from(*v));
     let p = Params {
-        nx: SIZE[0] * 2,
-        ny: SIZE[1] * 2,
+        nx: size[0] * 2,
+        ny: size[1] * 2,
         ss: 2,
         max_iter: 100_000,
         escape_radius: 1e10,

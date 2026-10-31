@@ -76,6 +76,12 @@ pub fn NumberField(
     let mut tapped = use_signal(|| None::<std::time::Instant>);
     let percent = ((value - min) / (max - min)).clamp(0., 1.) * 100.;
     let name = label.clone();
+    let step_text = format!("{step:.6}");
+    let precision = step_text
+        .trim_end_matches('0')
+        .split_once('.')
+        .map_or(0, |(_, decimals)| decimals.len());
+    let display = format!("{value:.precision$}");
     rsx! {
         div{class:"number-field",
             button{class:"scrub-label",aria_controls:id.clone(),title:"Drag to scrub · Shift finer · Ctrl coarser · double-click to reset",
@@ -84,7 +90,7 @@ pub fn NumberField(
                 onkeydown:move|e|{let sign=match e.key(){Key::ArrowRight|Key::ArrowUp=>1.,Key::ArrowLeft|Key::ArrowDown=>-1.,Key::Home=>{onchange.call(reset);return},_=>return};e.prevent_default();onchange.call((value+sign*step).clamp(min,max));},
                 "{label}"
             }
-            input{id,r#type:"number",aria_label:name,min:"{min}",max:"{max}",step:"{step}",value:"{value}",oninput:move|e|{if let Ok(v)=e.value().parse::<f32>(){if v.is_finite(){onchange.call(v.clamp(min,max));}}}}
+            input{id,r#type:"number",aria_label:name,min:"{min}",max:"{max}",step:"{step}",value:display,oninput:move|e|{if let Ok(v)=e.value().parse::<f32>(){if v.is_finite(){onchange.call(v.clamp(min,max));}}}}
             span{class:"number-fill",style:"width:{percent}%"}
         }
         if let Some((start,base))=drag(){

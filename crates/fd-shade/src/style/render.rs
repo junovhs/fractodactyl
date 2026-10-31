@@ -121,6 +121,37 @@ fn group(
 }
 
 impl StyleRenderer {
+    /// Update a structurally identical editor graph in place. Samples, pipelines
+    /// and buffers remain live; only uniform values change.
+    pub fn update_literals(&mut self, graph: &Compiled) -> bool {
+        let old = &self.graph;
+        if old.images.is_some()
+            || graph.images.is_some()
+            || old.body != graph.body
+            || old.helpers != graph.helpers
+            || old.surface != graph.surface
+            || old.emission != graph.emission
+            || old.taps != graph.taps
+            || old.sources != graph.sources
+            || old
+                .parameters
+                .iter()
+                .map(|p| &p.0)
+                .ne(graph.parameters.iter().map(|p| &p.0))
+            || old.literals.len() != graph.literals.len()
+        {
+            return false;
+        }
+        for (i, (_, value)) in graph.parameters.iter().enumerate() {
+            self.params[12 + i * 4] = value.to_bits();
+        }
+        for (i, value) in graph.literals.iter().enumerate() {
+            let offset = 12 + (63 - i) * 4;
+            self.params[offset..offset + 4].copy_from_slice(&value.map(f32::to_bits));
+        }
+        self.graph = graph.clone();
+        true
+    }
     /// Compile a changed look on the existing adapter. Literal color/vector/stop
     /// edits change the graph but should not reopen the device during a drag.
     pub fn rebuild(&self, graph: Compiled, h: &Header, s: &Samples) -> Result<Self, String> {
@@ -259,6 +290,10 @@ impl StyleRenderer {
             }
         }
         let mut params = vec![0u32; 12 + 64 * 4 + 12 + 64];
+        for (i, value) in graph.literals.iter().enumerate() {
+            let offset = 12 + (63 - i) * 4;
+            params[offset..offset + 4].copy_from_slice(&value.map(f32::to_bits));
+        }
         params[..4].copy_from_slice(&[h.nx, h.ny, h.ss, 0]);
         params[11] = trap_stride as u32;
         params[8..10].copy_from_slice(&[origin as u32, (origin >> 32) as u32]);

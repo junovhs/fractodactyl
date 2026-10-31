@@ -115,10 +115,15 @@ impl Compiler<'_> {
         };
         let mut colors = Vec::new();
         let mut literal = Vec::new();
+        let mut positions = Vec::new();
         for stop in &gradient.stops {
             let rgb = linear_color(&self.graph.color_literal(&stop.color)?)?;
             literal.push(rgb);
-            if stop.color.starts_with('#') {
+            if self.editing {
+                let knob = self.literal([rgb[0], rgb[1], rgb[2], stop.position])?;
+                colors.push(format!("{knob}.xyz"));
+                positions.push(format!("{knob}.w"));
+            } else if stop.color.starts_with('#') {
                 colors.push(format!("vec3<f32>({:?},{:?},{:?})", rgb[0], rgb[1], rgb[2]));
             } else {
                 colors.push(self.visit(&stop.color)?.0);
@@ -126,7 +131,24 @@ impl Compiler<'_> {
         }
         let mut expr = colors.last().unwrap().clone();
         let mut slope = 0f32;
+        let mut editable_slope = String::from("0.0");
         for i in (0..gradient.stops.len() - 1).rev() {
+            if self.editing {
+                let (a, b) = (&positions[i], &positions[i + 1]);
+                let distance = format!("({b}-{a})");
+                let mix = format!(
+                    "mix({}, {}, clamp((({coordinate})-{a})/{distance},0.0,1.0))",
+                    colors[i],
+                    colors[i + 1]
+                );
+                expr = format!("select({expr},{mix},({coordinate})<={b})");
+                let delta = format!("(abs({}-{})/{distance})", colors[i + 1], colors[i]);
+                editable_slope = format!(
+                    "max({editable_slope}, {})",
+                    super::magnitude(&delta, ValueType::Color)
+                );
+                continue;
+            }
             let a = gradient.stops[i].position;
             let b = gradient.stops[i + 1].position;
             let mix = format!(
@@ -146,6 +168,8 @@ impl Compiler<'_> {
             expr,
             if rate == "0.0" {
                 "0.0".into()
+            } else if self.editing {
+                format!("({rate})*({editable_slope})")
             } else {
                 format!("({rate})*{slope:?}")
             },

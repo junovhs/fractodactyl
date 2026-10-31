@@ -419,56 +419,79 @@ impl Controller {
                     .as_ref()
                     .is_some_and(|p| p.settings != settings))
         {
-            let compiled = Graph::parse(graph)?.compile()?;
+            let compiled = Graph::parse(graph)?.compile_for_editing()?;
             let required = columns(&compiled);
-            let (header, samples) = if let Some(seed) = source.strip_prefix("@random:") {
-                let seed = seed.parse::<u64>().map_err(|e| e.to_string())?;
-                let path = CAMERAS.get_or_init(|| {
-                    crate::style_places::cameras(crate::style_places::PATH)
-                        .expect("bundled cameras")
-                });
-                if self.generated_key != source
-                    || self.generated.as_ref().is_none_or(|p| {
-                        p.settings != settings || required.iter().any(|c| !p.header.columns.has(c))
-                    })
-                {
-                    let view = if self.generated_key == source {
-                        self.generated.as_ref().unwrap().header.view.clone()
-                    } else {
-                        crate::style_places::choose(path, seed)
-                    };
-                    self.generated = Some(crate::style_places::render(&view, &compiled, settings)?);
-                    self.generated_key = source.to_string();
-                }
-                let preview = self.generated.as_ref().unwrap();
-                (preview.header.clone(), preview.samples.clone())
+            // Most drags alter only literals. Try uniforms before loading,
+            // cloning or uploading any sample raster.
+            let reused = self.source == source
+                && self
+                    .generated
+                    .as_ref()
+                    .is_none_or(|p| p.settings == settings)
+                && self
+                    .renderer
+                    .as_mut()
+                    .is_some_and(|r| r.update_literals(&compiled));
+            if reused {
+                self.graph = graph.into();
             } else {
-                let mut reader = fd_samples::Reader::open(std::path::Path::new(source))
-                    .map_err(|e| e.to_string())?;
-                let missing = required
+                let (header, samples) = if let Some(seed) = source.strip_prefix("@random:") {
+                    let (seed, width) = seed.split_once(':').unwrap_or((seed, "320"));
+                    let seed = seed.parse::<u64>().map_err(|e| e.to_string())?;
+                    let width = width.parse::<u32>().map_err(|e| e.to_string())?;
+                    let path = CAMERAS.get_or_init(|| {
+                        crate::style_places::cameras(crate::style_places::PATH)
+                            .expect("bundled cameras")
+                    });
+                    if self.generated_key != source
+                        || self.generated.as_ref().is_none_or(|p| {
+                            p.settings != settings
+                                || required.iter().any(|c| !p.header.columns.has(c))
+                        })
+                    {
+                        let view = if self.generated_key == source {
+                            self.generated.as_ref().unwrap().header.view.clone()
+                        } else {
+                            crate::style_places::choose(path, seed)
+                        };
+                        self.generated = Some(crate::style_places::render_size(
+                            &view,
+                            &compiled,
+                            settings,
+                            [width, width * 9 / 16],
+                        )?);
+                        self.generated_key = source.to_string();
+                    }
+                    let preview = self.generated.as_ref().unwrap();
+                    (preview.header.clone(), preview.samples.clone())
+                } else {
+                    let mut reader = fd_samples::Reader::open(std::path::Path::new(source))
+                        .map_err(|e| e.to_string())?;
+                    let missing = required
+                        .iter()
+                        .filter(|&c| !reader.header.columns.has(c))
+                        .map(|c| format!("{c:?}"))
+                        .collect::<Vec<_>>();
+                    if !missing.is_empty() {
+                        return Err(format!("This look needs missing sample columns: {}. Open samples rendered with these columns.", missing.join(", ")));
+                    }
+                    let samples = reader.read(required).map_err(|e| e.to_string())?;
+                    (reader.header, samples)
+                };
+                let parameters = compiled
+                    .parameters
                     .iter()
-                    .filter(|&c| !reader.header.columns.has(c))
-                    .map(|c| format!("{c:?}"))
-                    .collect::<Vec<_>>();
-                if !missing.is_empty() {
-                    return Err(format!("This look needs missing sample columns: {}. Open samples rendered with these columns.", missing.join(", ")));
-                }
-                let samples = reader.read(required).map_err(|e| e.to_string())?;
-                (reader.header, samples)
-            };
-            let parameters = compiled
-                .parameters
-                .iter()
-                .map(|(name, _)| name.clone())
-                .collect();
-            let renderer = match &self.renderer {
-                Some(renderer) => renderer.rebuild(compiled, &header, &samples)?,
-                None => StyleRenderer::new(compiled, &header, &samples)?,
-            };
-            self.renderer = Some(renderer);
-            self.parameters = parameters;
-            self.source = source.into();
-            self.graph = graph.into();
+                    .map(|(name, _)| name.clone())
+                    .collect();
+                let renderer = match &self.renderer {
+                    Some(renderer) => renderer.rebuild(compiled, &header, &samples)?,
+                    None => StyleRenderer::new(compiled, &header, &samples)?,
+                };
+                self.renderer = Some(renderer);
+                self.parameters = parameters;
+                self.source = source.into();
+                self.graph = graph.into();
+            }
         }
         let renderer = self.renderer.as_mut().unwrap();
         for (name, value) in values {
@@ -592,6 +615,7 @@ pub(crate) fn run(
     );
     let window = dioxus::desktop::WindowBuilder::new()
         .with_title("Fractodactyl · Styling")
+        .with_maximized(true)
         .with_inner_size(dioxus::desktop::LogicalSize::new(1440., 960.))
         .with_min_inner_size(dioxus::desktop::LogicalSize::new(940., 640.));
     dioxus::LaunchBuilder::desktop()
@@ -609,6 +633,7 @@ fn Workspace() -> Element {
     use_context_provider(|| crate::style_widgets::ColorHistory(Signal::new(Vec::new())));
     let worker = use_hook(Worker::new);
     let mut source = use_signal(|| INITIAL.get().cloned().unwrap_or_default());
+    let mut preview_width = use_signal(|| 320u32);
     let mut values = use_signal(|| {
         INITIAL_LOOK
             .get()
@@ -780,7 +805,7 @@ fn Workspace() -> Element {
                 div { class:"actions",
                     button { disabled: busy, onclick:move |_| {
                         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0,|d| d.as_nanos() as u64);
-                        source.set(format!("@random:{seed}")); compare.set(false);
+                        source.set(format!("@random:{seed}:{}", preview_width())); compare.set(false);
                     }, "Random place" }
                     button { onclick: move |_| async move {
                         if let Some(file) = rfd::AsyncFileDialog::new().add_filter("Fractal samples", &["fds"]).pick_file().await {
@@ -817,7 +842,22 @@ fn Workspace() -> Element {
             }
             section { class:"workspace",
                 div { class:"stage",
-                    div { class:"stage-top", span { "MATERIAL STUDY" } span { if compare() { "PINNED REFERENCE" } else if !error().is_empty() { "LAST VALID PREVIEW" } else if busy { "UPDATING…" } else { "LIVE LOOK" } } }
+                    div { class:"stage-top",
+                        span { if compare() { "Pinned reference" } else if !error().is_empty() { "Last valid preview" } else if busy { "Updating preview…" } else { "Live preview" } }
+                        label { class:"preview-quality", "Preview detail"
+                            select { aria_label:"Preview detail",value:"{preview_width}",disabled:busy || !source().starts_with("@random:"),onchange:move|e|{
+                                if let Ok(width)=e.value().parse::<u32>() {
+                                    if [320,640,960].contains(&width) {
+                                        preview_width.set(width);
+                                        let seed = { let current=source.peek();current.strip_prefix("@random:").map(|s|s.split(':').next().unwrap().to_string()) };
+                                        if let Some(seed)=seed {
+                                            source.set(format!("@random:{seed}:{width}"));
+                                        }
+                                    }
+                                }
+                            },option{value:"320","Fast"}option{value:"640","Sharp"}option{value:"960","High detail"}}
+                        }
+                    }
                     div { class:"image-area",
                         if showing.is_empty() {
                             div { class:"empty", h2 { "Give the light something to follow." } p { "Open a .fds sample file, choose a material, and explore its shape and light." } }
@@ -825,7 +865,8 @@ fn Workspace() -> Element {
                             img { src: showing, alt:"Fractal styled by the current graph settings", draggable:"false" }
                         }
                     }
-                    div { class:"status", role:"status", "{status}" }
+                    div { class:"status", role:"status", if busy { "Updating preview…" } else { {status().lines().next().unwrap_or_default().to_string()} } }
+                    details { class:"diagnostics",summary{"Render details & camera"}div { class:"status", "{status}" } }
                     if !error().is_empty() { div { class:"error", role:"alert", "{error}" } }
                     if !note().is_empty() { div { class:"note", role:"status", "{note}" } }
                     div { class:"source", "{source}" }
@@ -1045,6 +1086,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn palette_direction_and_stop_drags_reuse_gpu_resources_and_match_saved_look() {
+        let source = include_str!("../../../tools/research/looks/probes/feather-ember.style");
+        // Read moving sample data to exercise gradient rate propagation too.
+        let source = source.replace("stripe = source stripe", "stripe = source de");
+        let samples = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../fd-shade/src/gpu/frozen/fixture.fds"
+        );
+        let mut controller = Controller::new();
+        controller
+            .frame(samples, &source, &BTreeMap::new())
+            .unwrap();
+        let initial = controller.renderer.as_ref().unwrap().stats.clone();
+        let started = std::time::Instant::now();
+        for i in 0..20 {
+            let changed = source
+                .replace("#b8321a", &format!("#{:06x}", 0x102030 + i * 100))
+                .replace("vector -0.6 0.8", &format!("vector {} 0.8", i as f32 / 20.))
+                .replace("0.5 c1", &format!("{} #123456", 0.3 + i as f32 / 100.));
+            let image = controller
+                .frame(samples, &changed, &BTreeMap::new())
+                .unwrap()
+                .0;
+            let stats = &controller.renderer.as_ref().unwrap().stats;
+            assert_eq!(
+                stats.frames,
+                initial.frames + i as u64 + 1,
+                "renderer rebuilt during a drag"
+            );
+            assert_eq!(stats.allocations, initial.allocations);
+            assert_eq!(stats.sample_uploads, initial.sample_uploads);
+            if i == 19 {
+                let mut reader = fd_samples::Reader::open(std::path::Path::new(samples)).unwrap();
+                let compiled = Graph::parse(&changed).unwrap().compile().unwrap();
+                let data = reader.read(columns(&compiled)).unwrap();
+                let mut saved = StyleRenderer::new(compiled, &reader.header, &data).unwrap();
+                saved.set_reconstruction(1., [0.5, 0.5]).unwrap();
+                let replay = saved.frame(0., true).unwrap();
+                assert_eq!(fd_shade::png(&image), fd_shade::png(&replay));
+            }
+        }
+        eprintln!(
+            "20 palette/direction/stop edits: {:?}; one renderer/sample upload",
+            started.elapsed()
+        );
+    }
+
+    #[test]
     fn generated_place_reuses_samples_until_a_look_needs_more_columns() {
         let fire = include_str!("../../../tools/research/looks/probes/fire.style");
         let metal = include_str!("../../../tools/research/looks/probes/metallic.style");
@@ -1076,6 +1165,15 @@ mod tests {
             .unwrap();
         assert_eq!(controller.generated.as_ref().unwrap().seconds, seconds);
         assert_eq!(controller.generated.as_ref().unwrap().header.view, place);
+        controller
+            .frame("@random:42:640", fire, &BTreeMap::new())
+            .unwrap();
+        let sharper = controller.generated.as_ref().unwrap();
+        assert_eq!(sharper.header.pixels(), (640, 360));
+        assert_eq!(
+            sharper.header.view, place,
+            "detail changes must keep the camera"
+        );
     }
 
     #[test]
