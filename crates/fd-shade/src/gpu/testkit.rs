@@ -10,6 +10,15 @@ use std::sync::mpsc;
 /// runs the WGSL (DEC-28). Vulkan is preferred; DX12 serves Windows without a Vulkan
 /// driver. Returns the adapter name, device and queue.
 pub fn open_device(label: &str) -> Result<(String, wgpu::Device, wgpu::Queue), String> {
+    open_device_with(label, wgpu::MemoryHints::default())
+}
+
+/// `open_device`, choosing how freely wgpu reserves memory. Siesta Astro holds a few very large
+/// buffers for as long as it is open, so it asks for `MemoryHints::MemoryUsage`.
+pub fn open_device_with(
+    label: &str,
+    memory_hints: wgpu::MemoryHints,
+) -> Result<(String, wgpu::Device, wgpu::Queue), String> {
     let rank = |a: &wgpu::Adapter| {
         let info = a.get_info();
         let kind = match info.device_type {
@@ -39,6 +48,7 @@ pub fn open_device(label: &str) -> Result<(String, wgpu::Device, wgpu::Queue), S
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some(label),
         required_limits: adapter.limits(),
+        memory_hints,
         ..Default::default()
     }))
     .map_err(|e| format!("wgpu device: {e}"))?;

@@ -1,0 +1,9 @@
+Siesta Astro uses fd-shade (2026-12-23)
+
+Siesta's Astro editor now draws on the graphics card. Its bridge, crates/siesta-gpu in the
+siesta-designer repository, takes adapter choice and device opening from fd-shade at a pinned commit,
+so both apps pick the same card and honour FD_ADAPTER.
+
+Change here: gpu::testkit::open_device_with(label, memory_hints). open_device calls it with wgpu's
+default and behaves as before. Astro passes MemoryHints::MemoryUsage: with the default, wgpu kept
+about 1.6 GB reserved after a full-size export.
